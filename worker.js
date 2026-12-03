@@ -465,10 +465,11 @@ export default {
     if (url.pathname === "/api/wa/cycle" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
-        if (!env.WM_VM_SECRET) {
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
           return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
         if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
@@ -620,10 +621,11 @@ export default {
     if (url.pathname === "/api/wa/cycle-done" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
-        if (!env.WM_VM_SECRET) {
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
           return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
         if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
@@ -643,10 +645,11 @@ export default {
     if (url.pathname === "/api/wa/state" && req.method === "GET") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
-        if (!env.WM_VM_SECRET) {
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
           return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
         if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
@@ -670,6 +673,7 @@ export default {
         ok: true,
         env: {
           vmSecret: !!env.WM_VM_SECRET,
+          epSecret: !!env.EP_VM_SECRET,
           upstashUrl: !!env.UPSTASH_REDIS_REST_URL,
           upstashToken: !!env.UPSTASH_REDIS_REST_TOKEN,
           wahaUrl: !!env.WAHA_URL,
