@@ -1767,12 +1767,15 @@ async function epnSendWaha(text, waha) {
 }
 
 // ====== Relay helpers (OTP enrol/verify/send) ======
-// POST al relay con headers Content-Type + X-EP-Token (si hay token)
+// POST al relay con headers Content-Type + X-EP-Token + Origin (requerido por Vercel)
 async function epnRelayPost(path, body, token) {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = {
+      'Content-Type': 'application/json',
+      'Origin': EP_EXT_ORIGIN
+    };
     if (token) headers['X-EP-Token'] = token;
     const res = await fetch(RELAY_URL_INTERNO + path, {
       method: 'POST',
@@ -1932,6 +1935,7 @@ async function epnUnregisterAccount() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Origin': EP_EXT_ORIGIN,
           'X-EP-Token': tok.token
         },
         body: JSON.stringify({ phone: tok.phone }),

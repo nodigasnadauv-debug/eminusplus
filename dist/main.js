@@ -12941,23 +12941,42 @@ function renderEpConfigSections(w){
           };
           regBtn.disabled = true; regBtn.textContent = 'Activando...';
           chrome.runtime.sendMessage(payload, (resp) => {
-            void chrome.runtime.lastError;
-            // debug silencioso permanente para diagnóstico
+            // 1) runtime error (sin handler en versión cargada)
+            if (chrome.runtime.lastError) {
+              try{ console.debug('[EP] epWaRegisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
+              regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
+              setStatus('Revisá tu conexión o recargá la extensión', 'error');
+              try{ navigator.vibrate?.(10); }catch{}
+              return;
+            }
+            // 2) respuesta undefined/void (handler inexistente)
+            if (!resp) {
+              try{ console.debug('[EP] epWaRegisterAccount resp undefined'); }catch{}
+              regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
+              setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
+              try{ navigator.vibrate?.(10); }catch{}
+              return;
+            }
+            // 3) debug silencioso permanente para diagnóstico
             try{ console.debug('[EP] epWaRegisterAccount resp:', JSON.stringify(resp)); }catch{}
             regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
-            if (resp && resp.ok) {
+            if (resp.ok) {
               setStatus('Avisos activados', 'ok');
               __epnPaint(); // will transition to 'activo'
-            } else if (resp && resp.error) {
+            } else if (resp.error && String(resp.error).trim() !== '') {
               const err = resp.error;
-              let msg = 'No se pudo, intentá de nuevo';
-              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
-              else if (err === 'codigo_invalido') msg = 'Ese código no es, pedí otro';
-              else if (err === 'numero_inexistente') msg = 'Ese número no tiene WhatsApp';
-              else if (err === 'phone_invalido') msg = 'Revisá el número';
-              else if (err === 'limite') msg = 'Esperá un rato y probá de nuevo';
-              else if (err === 'relink') msg = 'Volvé a verificar tu número';
-              else if (err === 'red') msg = 'Revisá tu conexión';
+              // mapeos conocidos → texto amigable
+              const mapped = {
+                'no_session': 'Primero entra a eminus.uv.mx',
+                'codigo_invalido': 'Ese código no es, pedí otro',
+                'numero_inexistente': 'Ese número no tiene WhatsApp',
+                'phone_invalido': 'Revisá el número',
+                'limite': 'Esperá un rato y probá de nuevo',
+                'relink': 'Volvé a verificar tu número',
+                'red': 'Revisá tu conexión'
+              };
+              let msg = mapped[err];
+              if (!msg) msg = 'No se pudo: ' + err; // error real crudo del relay/background
               setStatus(msg, 'error');
             } else {
               setStatus('No se pudo, intentá de nuevo', 'error');
@@ -12973,19 +12992,37 @@ function renderEpConfigSections(w){
         unregBtn.addEventListener('click', () => {
           unregBtn.disabled = true; unregBtn.textContent = 'Desactivando...';
           chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
-            void chrome.runtime.lastError;
-            // debug silencioso permanente para diagnóstico
+            // 1) runtime error (sin handler en versión cargada)
+            if (chrome.runtime.lastError) {
+              try{ console.debug('[EP] epWaUnregisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
+              unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
+              setStatus('Revisá tu conexión o recargá la extensión', 'error');
+              try{ navigator.vibrate?.(10); }catch{}
+              return;
+            }
+            // 2) respuesta undefined/void (handler inexistente)
+            if (!resp) {
+              try{ console.debug('[EP] epWaUnregisterAccount resp undefined'); }catch{}
+              unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
+              setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
+              try{ navigator.vibrate?.(10); }catch{}
+              return;
+            }
+            // 3) debug silencioso permanente para diagnóstico
             try{ console.debug('[EP] epWaUnregisterAccount resp:', JSON.stringify(resp)); }catch{}
             unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
-            if (resp && resp.ok) {
+            if (resp.ok) {
               setStatus('Avisos desactivados', 'ok');
               __epnPaint(); // will transition to 'modos'
-            } else if (resp && resp.error) {
+            } else if (resp.error && String(resp.error).trim() !== '') {
               const err = resp.error;
-              let msg = 'No se pudo, intentá de nuevo';
-              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
-              else if (err === 'limite') msg = 'Esperá un rato y probá de nuevo';
-              else if (err === 'red') msg = 'Revisá tu conexión';
+              const mapped = {
+                'no_session': 'Primero entra a eminus.uv.mx',
+                'limite': 'Esperá un rato y probá de nuevo',
+                'red': 'Revisá tu conexión'
+              };
+              let msg = mapped[err];
+              if (!msg) msg = 'No se pudo: ' + err; // error real crudo del relay/background
               setStatus(msg, 'error');
             } else {
               setStatus('No se pudo, intentá de nuevo', 'error');
