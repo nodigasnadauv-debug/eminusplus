@@ -1456,7 +1456,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'epNotifTest') {
     try {
       epnNotify('epn-test-' + Date.now(), 'Notificaciones activas', 'Eminus Plus te avisará cuando una tarea esté por vencer.', { kind: 'test' });
-      sendResponse({ ok: true });
+      // WAHA test send (fire-and-forget, result included in response)
+      (async () => {
+        try {
+          const s = await epnReadSettings();
+          const waha = s.waha;
+          if (waha && waha.enabled) {
+            const result = await epnSendWaha('Prueba de notificaciones desde Eminus Plus', waha);
+            sendResponse({ ok: true, waha: result });
+          } else {
+            sendResponse({ ok: true, waha: { skipped: true } });
+          }
+        } catch (e) {
+          sendResponse({ ok: true, waha: { ok: false, error: String(e) } });
+        }
+      })();
     } catch (e) { sendResponse({ ok: false, error: (e && e.message) || 'error' }); }
     return true;
   }
@@ -1475,6 +1489,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Relay UI handlers: enrol/verify/status
+  if (message.action === 'epWaEnroll') {
+    (async () => {
+      try {
+        const phone = String(message.phone || '').trim();
+        if (!phone) { sendResponse({ ok: false, error: 'Teléfono requerido' }); return; }
+        const res = await epnWaEnroll(phone);
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  if (message.action === 'epWaVerify') {
+    (async () => {
+      try {
+        const phone = String(message.phone || '').trim();
+        const code = String(message.code || '').trim();
+        if (!phone || !code) { sendResponse({ ok: false, error: 'Teléfono y código requeridos' }); return; }
+        const res = await epnWaVerify(phone, code);
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  if (message.action === 'epWaStatus') {
+    (async () => {
+      try {
+        const tok = await epnWahaTokenGet();
+        let last = null;
+        try { const r = await chrome.storage.local.get(['ep_waha_last_v1']); last = r && r.ep_waha_last_v1; } catch {}
+        sendResponse({ linked: !!tok, phone: tok?.phone || null, last });
+      } catch (e) { sendResponse({ linked: false, phone: null, last: null, error: String(e) }); }
+    })();
+    return true;
+  }
+
   return true;
 });
 
@@ -1490,6 +1540,12 @@ const EPN_ALARM = 'ep-due-check';
 const EPN_ALARM_STARTUP_RETRY = 'ep-due-check-startup-retry';
 const EPN_DEF_THRESHOLDS = [24, 6, 1];
 const EPN_VALID_THRESHOLDS = [1, 6, 12, 24];
+// Valores internos de despliegue WAHA (fallback cuando el usuario no los configura)
+const WAHA_URL_INTERNO = 'http://100.101.135.90:3000';
+const WAHA_KEY_INTERNO = '85b7e205ccf9c7097ac6c79331bcaf2d0bde9253ebb405ef';
+const WAHA_SESSION_INTERNO = 'eminus';
+// Relay (Cloudflare Worker): enrol/verify/send por OTP — funciona en cualquier máquina
+const RELAY_URL_INTERNO = 'https://eminusplus.vercel.app'; // Vercel primero; el Worker de Cloudflare queda como alternativo vía ajustes
 
 async function epnReadSettings() {
   let c = {};
@@ -1504,12 +1560,181 @@ async function epnReadSettings() {
     const t = r && r.ep_notif_tasks_v1;
     if (t && typeof t === 'object' && !Array.isArray(t)) tasks = t;
   } catch {}
+  // WAHA (WhatsApp) sub-config — incluye relay (default ON) y programación de digest
+  const wahaCfg = c.waha || {};
+  const waha = {
+    enabled: !!wahaCfg.enabled,
+    url: wahaCfg.url || WAHA_URL_INTERNO,
+    key: wahaCfg.key || WAHA_KEY_INTERNO,
+    session: wahaCfg.session || WAHA_SESSION_INTERNO,
+    phone: wahaCfg.phone || '',
+    onNew: wahaCfg.onNew !== false,
+    onDue: !!wahaCfg.onDue,
+    // Relay: por defecto TRUE — usa worker en vez de WAHA directo (solo operador usa WAHA directo)
+    relayEnabled: wahaCfg.relayEnabled !== false,
+    relayUrl: wahaCfg.relayUrl || RELAY_URL_INTERNO,
+    // Programación de digest diario
+    schedule: wahaCfg.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' }
+  };
   return {
     bell: !!c.notifBell,
     // Default = activado (igual que EP_DEFAULT_CONFIG): sin config guardada, avisa tareas nuevas
     newTasks: c.notifNew === undefined ? true : !!c.notifNew,
     tasks,
-    thresholds: (th && th.length) ? th.sort((a, b) => b - a) : EPN_DEF_THRESHOLDS.slice()
+    thresholds: (th && th.length) ? th.sort((a, b) => b - a) : EPN_DEF_THRESHOLDS.slice(),
+    waha
+  };
+}
+
+// WAHA helpers
+function epnSanitizePhone(p) {
+  // JID canónico México = 52 + 1 + 10 dígitos
+  const d = String(p || '').replace(/\D/g, '');
+  if (d.length === 10) return '521' + d;
+  if (d.length === 12 && d.startsWith('52')) return '521' + d.slice(2);
+  if (d.length === 13 && d.startsWith('521')) return d;
+  if (d.length > 13) {
+    const last13 = d.slice(-13);
+    return last13.startsWith('521') ? last13 : '';
+  }
+  return '';
+}
+
+async function epnSendWaha(text, waha) {
+  if (!waha || !waha.enabled || !waha.key) return { skipped: true };
+  const phone = epnSanitizePhone(waha.phone);
+  if (!phone) return { skipped: true };
+
+  // Check if number exists on WhatsApp before sending
+  let chatId = phone + '@c.us';
+  try {
+    const checkCtl = new AbortController();
+    const checkTimeout = setTimeout(() => checkCtl.abort(), 3000);
+    const checkRes = await fetch(`${waha.url}/api/contacts/check-exists?session=${waha.session}&phone=${phone}`, {
+      signal: checkCtl.signal
+    });
+    clearTimeout(checkTimeout);
+    if (checkRes.ok) {
+      const checkData = await checkRes.json().catch(() => ({}));
+      if (checkData.numberExists === true && checkData.chatId) {
+        chatId = checkData.chatId;
+      } else if (checkData.numberExists === false) {
+        return { ok: false, error: 'número no existe en WhatsApp' };
+      }
+      // else: fallback to phone + '@c.us'
+    }
+    // else: check-exists failed (404/network), fallback to phone + '@c.us'
+  } catch {
+    // check-exists failed (timeout/network), fallback to phone + '@c.us'
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${waha.url}/api/sendText`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': waha.key
+      },
+      body: JSON.stringify({
+        session: waha.session,
+        chatId,
+        text
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: true, res: data };
+    }
+    const errText = await res.text().catch(() => '');
+    return { ok: false, error: `HTTP ${res.status} — ${errText}`.slice(0, 300) };
+  } catch (e) {
+    clearTimeout(timeout);
+    return { ok: false, error: String(e) };
+  }
+}
+
+// ====== Relay helpers (OTP enrol/verify/send) ======
+// POST al relay con headers Content-Type + X-EP-Token (si hay token)
+async function epnRelayPost(path, body, token) {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['X-EP-Token'] = token;
+    const res = await fetch(RELAY_URL_INTERNO + path, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, json };
+  } catch (e) {
+    return { ok: false, status: 0, json: { error: String(e) } };
+  }
+}
+
+// Token relay en chrome.storage.local (clave separada, NO en ep_cfg)
+async function epnWahaTokenGet() {
+  try {
+    const r = await chrome.storage.local.get(['ep_waha_token_v1']);
+    return r && r.ep_waha_token_v1 ? r.ep_waha_token_v1 : null;
+  } catch { return null; }
+}
+async function epnWahaTokenSet(token, phone) {
+  try {
+    await chrome.storage.local.set({ ep_waha_token_v1: { token, phone, ts: Date.now() } });
+    return true;
+  } catch { return false; }
+}
+async function epnWahaTokenClear() {
+  try { await chrome.storage.local.remove(['ep_waha_token_v1']); } catch {}
+}
+
+// Enrol: pide OTP al WhatsApp del usuario
+async function epnWaEnroll(phone) {
+  const clean = epnSanitizePhone(phone);
+  if (!clean) return { ok: false, error: 'Teléfono inválido' };
+  return epnRelayPost('/api/wa/enroll', { phone: clean }, null);
+}
+
+// Verify: valida OTP y guarda token
+async function epnWaVerify(phone, code) {
+  const clean = epnSanitizePhone(phone);
+  if (!clean) return { ok: false, error: 'Teléfono inválido' };
+  const res = await epnRelayPost('/api/wa/verify', { phone: clean, code: String(code).trim() }, null);
+  if (res.ok && res.json && res.json.token) {
+    await epnWahaTokenSet(res.json.token, clean);
+    return { ok: true, token: res.json.token };
+  }
+  return { ok: false, error: res.json?.error || 'Código inválido', status: res.status };
+}
+
+// Send: usa token guardado; si 401 con relink:true → limpia token y avisa
+async function epnWaSend(kind, items) {
+  const tok = await epnWahaTokenGet();
+  if (!tok || !tok.token) return { ok: false, skipped: true, reason: 'sin vincular' };
+  const res = await epnRelayPost('/api/wa/send', { token: tok.token, kind, items }, tok.token);
+  if (res.status === 401 && res.json && res.json.relink) {
+    await epnWahaTokenClear();
+    return { ok: false, relink: true };
+  }
+  return { ok: res.ok, status: res.status, json: res.json };
+}
+
+// Formatea item para el relay: {titulo, curso, vence} reusando epnFmtLeft
+function epnFormatItem(item) {
+  const due = Date.parse(item.fechaEntrega || item.fechaTermino || '') || 0;
+  const leftMs = due - Date.now();
+  return {
+    titulo: String(item.titulo || 'Actividad'),
+    curso: String(item.courseName || item.course || 'Eminus'),
+    vence: epnFmtLeft(Math.max(0, leftMs))
   };
 }
 
@@ -1537,6 +1762,38 @@ function epnNotify(id, title, message, meta) {
     if (m.courseId != null && m.idActividad != null) opts.buttons = [{ title: 'Abrir tarea' }];
     chrome.notifications.create(String(id), opts, () => { void chrome.runtime.lastError; });
   } catch {}
+  // WAHA / Relay hook: fire-and-forget, never blocks notification flow
+  (async () => {
+    try {
+      const s = await epnReadSettings();
+      const waha = s.waha;
+      if (!waha || !waha.enabled) return;
+      const kind = m.kind;
+      if (kind === 'new' && !waha.onNew) return;
+      if (kind === 'due' && !waha.onDue) return;
+
+      // Modo relay (default): usa worker relay en vez de WAHA directo
+      if (waha.relayEnabled) {
+        const item = epnFormatItem(m);
+        const result = await epnWaSend('event', [item]);
+        try {
+          await chrome.storage.local.set({ ep_waha_last_v1: { ts: Date.now(), ok: result.ok, error: result.error || result.reason || null, kind: 'event', relink: result.relink || false } });
+        } catch {}
+        if (result.relink || (result.ok === false && result.reason === 'sin vincular')) {
+          // Sin token guardado: guardar para retry posterior
+          try { await chrome.storage.local.set({ ep_waha_last_v1: { ...(await chrome.storage.local.get(['ep_waha_last_v1'])).ep_waha_last_v1, pendingEvent: item } }); } catch {}
+        }
+        return;
+      }
+
+      // Fallback WAHA directo (solo operador con relayEnabled===false)
+      const text = String(message || '');
+      const result = await epnSendWaha(text, waha);
+      try {
+        await chrome.storage.local.set({ ep_waha_last_v1: { ts: Date.now(), ok: result.ok, error: result.error || null, text } });
+      } catch {}
+    } catch {}
+  })();
 }
 
 function epnFmtLeft(ms) {
@@ -1760,7 +2017,9 @@ async function checkDueTasks(cause, injectedRaw) {
           epnNotify('epn-new-' + (a.courseId || a.idCurso || 0) + '-' + id,
             (a.titulo || 'Actividad'),
             (a.courseName || a.course || 'Eminus') + ' · vence en ' + epnFmtLeft(Math.max(0, leftMs)),
-            { kind: 'new', courseId: (a.courseId || a.idCurso || 0), idActividad: a.idActividad, leftMs });
+            { kind: 'new', courseId: (a.courseId || a.idCurso || 0), idActividad: a.idActividad, leftMs,
+              titulo: a.titulo, courseName: a.courseName, course: a.course,
+              fechaEntrega: a.fechaEntrega, fechaTermino: a.fechaTermino });
           budget--;
           // nace con <24 h: el umbral de 24 ya está cubierto por este aviso (sin doble notificación)
           if (leftMs <= 24 * 3600 * 1000 && leftMs > 0) {
@@ -1787,7 +2046,9 @@ async function checkDueTasks(cause, injectedRaw) {
         epnNotify('epn-due-' + (a.courseId || a.idCurso || 0) + '-' + id + '-' + crossed[0],
           (a.titulo || 'Actividad'),
           (a.courseName || a.course || 'Eminus') + ' · vence en ' + epnFmtLeft(Math.max(0, leftMs)),
-          { kind: 'due', courseId: (a.courseId || a.idCurso || 0), idActividad: a.idActividad, leftMs });
+          { kind: 'due', courseId: (a.courseId || a.idCurso || 0), idActividad: a.idActividad, leftMs,
+            titulo: a.titulo, courseName: a.courseName, course: a.course,
+            fechaEntrega: a.fechaEntrega, fechaTermino: a.fechaTermino });
         budget--;
         fired[id] = [...new Set([...(fired[id] || []), ...crossed])];
       }
@@ -1832,7 +2093,35 @@ function ensureEpNotifAlarm() {
     } catch { try { chrome.alarms.create(EPN_ALARM, { periodInMinutes: 15, delayInMinutes: 2 }); } catch {} resolve(); }
   });
 }
+
+// Alarm para digest diario de WhatsApp (ep-wa-digest)
+const EP_WA_DIGEST_ALARM = 'ep-wa-digest';
+async function ensureWaDigestAlarm() {
+  try {
+    const s = await epnReadSettings();
+    const waha = s.waha;
+    const schedule = waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
+    if (schedule.mode !== 'daily') {
+      try { await chrome.alarms.clear(EP_WA_DIGEST_ALARM); } catch {}
+      return;
+    }
+    const [hh, mm] = String(schedule.time || '08:00').split(':').map(Number);
+    const days = String(schedule.days || '1,2,3,4,5').split(',').map(d => parseInt(d.trim(), 10)).filter(d => d >= 0 && d <= 6);
+    if (!days.length) { try { await chrome.alarms.clear(EP_WA_DIGEST_ALARM); } catch {}; return; }
+    // Calcula la próxima ocurrencia (zona local del SW)
+    const now = new Date();
+    let next = new Date(now);
+    next.setHours(hh, mm, 0, 0);
+    if (next <= now) next.setDate(next.getDate() + 1);
+    // Avanza hasta caer en un día permitido
+    while (!days.includes(next.getDay())) next.setDate(next.getDate() + 1);
+    const delayInMinutes = Math.max(1, Math.round((next.getTime() - now.getTime()) / 60000));
+    try { await chrome.alarms.create(EP_WA_DIGEST_ALARM, { delayInMinutes, periodInMinutes: 24 * 60 }); } catch {}
+  } catch (e) { console.warn('[EP] ensureWaDigestAlarm error', e && e.message); }
+}
+
 ensureEpNotifAlarm();
+ensureWaDigestAlarm();
 
 chrome.alarms.onAlarm.addListener((al) => {
   try {
@@ -1840,8 +2129,55 @@ chrome.alarms.onAlarm.addListener((al) => {
     // Reintento de arranque: al abrir Chrome la red/cookies pueden no estar listas y el
     // check de startup falla en silencio — esta alarm (resistente al sleep del SW) repite.
     else if (al && al.name === EPN_ALARM_STARTUP_RETRY) checkDueTasks('startup-retry');
+    // Digest diario WhatsApp
+    else if (al && al.name === EP_WA_DIGEST_ALARM) sendWaDigest();
   } catch {}
 });
+
+// Envía digest diario: construye items desde pendientes (nuevos desde último digest o <24h)
+async function sendWaDigest() {
+  try {
+    const s = await epnReadSettings();
+    const waha = s.waha;
+    if (!waha || !waha.enabled || !waha.relayEnabled) return;
+    const raw = await epnFetchPendingActivities();
+    if (!raw) return;
+    const pending = epnPending(raw);
+    if (!pending.length) return;
+
+    // Último digest guardado
+    let last = null;
+    try {
+      const r = await chrome.storage.local.get(['ep_wa_last_digest_v1']);
+      last = r && r.ep_wa_last_digest_v1;
+    } catch {}
+
+    let items;
+    if (last && Array.isArray(last.ids) && last.ids.length) {
+      // Solo items nuevos (idActividad no en último digest)
+      const lastIds = new Set(last.ids.map(String));
+      items = pending.filter(a => !lastIds.has(String(a.idActividad))).map(epnFormatItem);
+    } else {
+      // Sin previo: items que vencen en <24h
+      const now = Date.now();
+      items = pending.filter(a => {
+        const due = Date.parse(a.fechaEntrega || a.fechaTermino || '') || 0;
+        return due > now && (due - now) <= 24 * 3600 * 1000;
+      }).map(epnFormatItem);
+    }
+
+    if (!items.length) return;
+
+    const result = await epnWaSend('digest', items);
+    const ids = items.map(i => i.titulo); // fallback simple; idealmente usar idActividad
+    try {
+      await chrome.storage.local.set({ ep_wa_last_digest_v1: { ids: pending.map(a => String(a.idActividad)), ts: Date.now() } });
+    } catch {}
+    console.log('[EP] wa digest sent:', result.ok ? 'ok' : 'fail', result);
+  } catch (e) {
+    console.warn('[EP] sendWaDigest error', e && e.message);
+  }
+}
 chrome.runtime.onStartup.addListener(() => {
   try {
     console.log('[EP] notif: Chrome abrió → check de tareas nuevas');

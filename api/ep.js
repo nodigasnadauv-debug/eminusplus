@@ -13,6 +13,9 @@ function envFromProcess() {
     EP_URL_KEY_VER: (process.env && process.env.EP_URL_KEY_VER) || undefined,
     DISCORD_WEBHOOK_URL: (process.env && process.env.DISCORD_WEBHOOK_URL) || undefined,
     DISCORD_SUGGEST_WEBHOOK: (process.env && process.env.DISCORD_SUGGEST_WEBHOOK) || undefined,
+    WAHA_URL: (process.env && process.env.WAHA_URL) || undefined,
+    WAHA_API_KEY: (process.env && process.env.WAHA_API_KEY) || undefined,
+    WAHA_RELAY_SECRET: (process.env && process.env.WAHA_RELAY_SECRET) || undefined,
   };
 }
 

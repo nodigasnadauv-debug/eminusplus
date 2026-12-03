@@ -1,0 +1,216 @@
+// tools/check-relay.mjs — Verificación automática del cableado del relay (G06)
+// Node sin deps; solo lee archivos del repo. Exit 1 si algún check falla.
+
+import fs from 'fs';
+import path from 'path';
+
+const ROOT = path.resolve(process.cwd());
+const files = {
+  worker: path.join(ROOT, 'worker.js'),
+  ep: path.join(ROOT, 'api', 'ep.js'),
+  bg: path.join(ROOT, 'dist', 'background.js'),
+};
+
+function read(p) {
+  try { return fs.readFileSync(p, 'utf8'); }
+  catch { return ''; }
+}
+
+const worker = read(files.worker);
+const ep = read(files.ep);
+const bg = read(files.bg);
+
+let ok = 0, fail = 0, gaps = [];
+
+function pass(msg) { console.log(`✅ PASS: ${msg}`); ok++; }
+function flunk(msg) { console.log(`❌ FAIL: ${msg}`); fail++; }
+function gap(msg) { console.log(`⚠️  GAP: ${msg}`); gaps.push(msg); }
+
+// 1. worker.js contiene las 4 rutas: '/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status'
+const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status'];
+for (const r of requiredRoutes) {
+  if (worker.includes(r)) pass(`worker.js tiene ruta ${r}`);
+  else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03 en vuelo)`);
+}
+
+// 2. worker.js lee env.WAHA_API_KEY, env.WAHA_URL, env.WAHA_RELAY_SECRET
+const requiredEnv = ['WAHA_API_KEY', 'WAHA_URL', 'WAHA_RELAY_SECRET'];
+for (const e of requiredEnv) {
+  const pattern = new RegExp(`env\\.${e}|process\\.env\\.${e}|envFromProcess\\(\\)\\s*\\{[^}]*${e}`, 'm');
+  if (pattern.test(worker)) pass(`worker.js lee env.${e}`);
+  else gap(`worker.js NO lee env.${e} (G01/G02/G03 en vuelo)`);
+}
+
+// 3. worker.js NO devuelve la API key en ninguna respuesta
+// Check preciso: (a) encontrar asignaciones de WAHA_API_KEY a variables locales;
+// (b) verificar que esas variables SOLO se usen en headers de fetch salientes ('X-Api-Key': wahaKey).
+// Fallar si la variable asignada o env.WAHA_API_KEY aparece en:
+// - cuerpo de respuesta (JSON.stringify, template literal en Response, concatenación)
+// - headers de respuesta (no fetch saliente)
+// - logs/console que podrían filtrarse
+function checkWahaKeyLeak() {
+  const lines = worker.split('\n');
+
+  // 1. Extraer nombres de variables que reciben la key (const xxx = env.WAHA_API_KEY)
+  const assignedVars = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/const\s+(\w+)\s*=\s*env\.WAHA_API_KEY/);
+    if (m) assignedVars.add(m[1]);
+  }
+  if (assignedVars.size === 0) {
+    gap('worker.js no asigna env.WAHA_API_KEY a variable local (inesperado)');
+    return;
+  }
+
+  // 2. Recolectar líneas donde aparece WAHA_API_KEY directamente (para detectar usos directos)
+  const directOccurrences = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let idx = line.indexOf('WAHA_API_KEY');
+    while (idx !== -1) {
+      directOccurrences.push({ lineNo: i + 1, line });
+      idx = line.indexOf('WAHA_API_KEY', idx + 1);
+    }
+  }
+
+  // 3. Verificar cada ocurrencia directa
+  let hasLeak = false;
+  let leakDetails = [];
+
+  function checkLine(line, lineNo, context) {
+    // 1. Asignación legítima → OK
+    if (/const\s+\w+\s*=\s*env\.WAHA_API_KEY/.test(line)) return false;
+
+    // 2. Uso en header de fetch saliente ('X-Api-Key': wahaKey) → OK
+    const isOutgoingHeader = [...assignedVars].some(v => new RegExp(`['"]X-Api-Key['"]\\s*:\\s*${v}`).test(line));
+    if (isOutgoingHeader) return false;
+
+    // 3. Mensajes de error controlados sin el valor → OK
+    if (/['"][^'"]*WAHA_API_KEY[^'"]*(falta|missing|configurado)[^'"]*['"]/i.test(line)) return false;
+
+    // 4. Patrones de fuga real
+    const leakPatterns = [
+      /JSON\.stringify\([^)]*\b(wahaKey|env\.WAHA_API_KEY)\b/,
+      /`[^`]*\$\{(wahaKey|env\.WAHA_API_KEY)\}[^`]*`/,
+      /return\s+new\s+Response\([^)]*\b(wahaKey|env\.WAHA_API_KEY)\b/,
+      /headers\s*:\s*\{[^}]*\b(wahaKey|env\.WAHA_API_KEY)\b[^}]*\}/,
+      /console\.(log|error|warn)\([^)]*\b(wahaKey|env\.WAHA_API_KEY)\b/,
+    ];
+    for (const p of leakPatterns) {
+      if (p.test(line)) return true;
+    }
+    return false;
+  }
+
+  // Check direct occurrences
+  for (const occ of directOccurrences) {
+    if (checkLine(occ.line, occ.lineNo, 'direct')) {
+      hasLeak = true;
+      leakDetails.push(`L${occ.lineNo}: ${occ.line.trim()}`);
+    }
+  }
+
+  // 4. También escanear TODAS las líneas por uso de las variables asignadas en contextos sospechosos
+  // (esto captura fugas donde se usa la variable wahaKey pero no WAHA_API_KEY directamente)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lineNo = i + 1;
+
+    // Saltar líneas ya revisadas
+    if (directOccurrences.some(o => o.lineNo === lineNo)) continue;
+
+    // Solo revisar líneas que mencionen alguna variable asignada
+    const mentionsAssignedVar = [...assignedVars].some(v => new RegExp(`\\b${v}\\b`).test(line));
+    if (!mentionsAssignedVar) continue;
+
+    // Verificar si es header saliente legítimo
+    const isOutgoingHeader = [...assignedVars].some(v => new RegExp(`['"]X-Api-Key['"]\\s*:\\s*${v}`).test(line));
+    if (isOutgoingHeader) continue;
+
+    // Patrones de fuga para variables asignadas
+    const varLeakPatterns = [
+      /JSON\.stringify\([^)]*\b(wahaKey)\b/,
+      /`[^`]*\$\{wahaKey\}[^`]*`/,
+      /return\s+new\s+Response\([^)]*\bwahaKey\b/,
+      /headers\s*:\s*\{[^}]*\bwahaKey\b[^}]*\}/,
+      /console\.(log|error|warn)\([^)]*\bwahaKey\b/,
+    ];
+    for (const p of varLeakPatterns) {
+      if (p.test(line)) {
+        hasLeak = true;
+        leakDetails.push(`L${lineNo}: ${line.trim()}`);
+        break;
+      }
+    }
+  }
+
+  if (!hasLeak) {
+    pass('worker.js no filtra WAHA_API_KEY en respuestas (todas las ocurrencias son asignación + header saliente)');
+  } else {
+    flunk('worker.js FILTRA WAHA_API_KEY en respuestas: ' + leakDetails.join(' | '));
+  }
+}
+
+checkWahaKeyLeak();
+
+// 4. api/ep.js inyecta WAHA_URL, WAHA_API_KEY y WAHA_RELAY_SECRET en envFromProcess
+for (const e of requiredEnv) {
+  if (ep.includes(e)) pass(`api/ep.js inyecta ${e} en envFromProcess`);
+  else gap(`api/ep.js NO inyecta ${e} en envFromProcess (G01/G02/G03 en vuelo)`);
+}
+
+// 5. dist/background.js referencia RELAY_URL_INTERNO, 'X-EP-Token', epnWaEnroll/epnWaVerify/epnWaSend y 'ep_waha_token_v1'
+const bgRefs = [
+  { key: 'RELAY_URL_INTERNO', label: 'RELAY_URL_INTERNO' },
+  { key: 'X-EP-Token', label: "'X-EP-Token'" },
+  { key: 'epnWaEnroll', label: 'epnWaEnroll' },
+  { key: 'epnWaVerify', label: 'epnWaVerify' },
+  { key: 'epnWaSend', label: 'epnWaSend' },
+  { key: 'ep_waha_token_v1', label: "'ep_waha_token_v1'" },
+];
+for (const ref of bgRefs) {
+  if (bg.includes(ref.key)) pass(`dist/background.js referencia ${ref.label}`);
+  else gap(`dist/background.js NO referencia ${ref.label} (G01/G02/G03 en vuelo)`);
+}
+
+// 6. dist/background.js: WAHA_KEY_INTERNO NO debe aparecer DENTRO de las funciones nuevas epnWa*
+// Verificamos por proximidad de líneas: si WAHA_KEY_INTERNO está en las ±10 líneas alrededor de epnWa*
+const wahaKeyInternoIdx = bg.indexOf('WAHA_KEY_INTERNO');
+if (wahaKeyInternoIdx !== -1) {
+  const lines = bg.split('\n');
+  let wahaLineNo = -1;
+  let charCount = 0;
+  for (let i = 0; i < lines.length; i++) {
+    charCount += lines[i].length + 1;
+    if (charCount > wahaKeyInternoIdx) { wahaLineNo = i; break; }
+  }
+  const epnFuncs = ['epnWaEnroll', 'epnWaVerify', 'epnWaSend'];
+  let insideEpn = false;
+  for (const fn of epnFuncs) {
+    const fnIdx = bg.indexOf(fn);
+    if (fnIdx === -1) continue;
+    let fnLineNo = -1;
+    charCount = 0;
+    for (let i = 0; i < lines.length; i++) {
+      charCount += lines[i].length + 1;
+      if (charCount > fnIdx) { fnLineNo = i; break; }
+    }
+    if (fnLineNo !== -1 && Math.abs(fnLineNo - wahaLineNo) <= 10) {
+      insideEpn = true;
+      break;
+    }
+  }
+  if (!insideEpn) pass('WAHA_KEY_INTERNO no aparece dentro de funciones epnWa* (±10 líneas)');
+  else flunk('WAHA_KEY_INTERNO aparece DENTRO de una función epnWa* (proximidad ≤10 líneas)');
+} else {
+  gap('WAHA_KEY_INTERNO no encontrado en dist/background.js (inesperado)');
+}
+
+console.log(`\n--- Resumen ---`);
+console.log(`OK: ${ok}  |  FAIL: ${fail}  |  GAPS: ${gaps.length}`);
+if (gaps.length) {
+  console.log(`Gaps (esperados si G01-G03 en vuelo):`);
+  gaps.forEach(g => console.log(`  - ${g}`));
+}
+
+process.exit(fail > 0 ? 1 : 0);

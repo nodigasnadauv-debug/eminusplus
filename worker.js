@@ -1,10 +1,73 @@
 const _cache = new Map(); // Cache LRU de respuestas reales de Groq (evita gastar cuota + colisión slice(0,200))
 const _suggestLimit = new Map(); // ip -> { count, firstTs, lastTs }
 const _summLimit = new Map(); // ip -> { count, firstTs, lastTs } para /api/summarize
+// WA Relay — rate limits por teléfono
+const _waEnrollLimit = new Map(); // phone -> { count, firstTs } máx 3/hora
+const _waSendHourLimit = new Map(); // phone -> { count, firstTs } máx 30/hora
+const _waSendDayLimit = new Map(); // phone -> { count, firstTs } máx 200/día
 // FIX SISTÉMICO: hash rápido para cache key (evita colisión prefijo 200)
 function hashKey(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return String(h) + '_' + s.length + '_' + s.slice(0,30); }
 function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys().next().value; map.delete(first); } map.set(key,val); }
 function isThinkingLeak(s){ return /The user wants a one-sentence summary|Based on the provided context|Key elements to include|Here.?s a thinking process|Analyze the Request|system-reminder|Your operational mode|operational mode|read-only|build mode|markdown format|encabezados y listas cuando ayude/i.test(s || ""); }
+
+// WA Relay helpers
+function normalizePhoneMX(phone) {
+  const d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 10) return '521' + d;
+  if (d.length === 12 && d.startsWith('52')) return '521' + d.slice(2);
+  if (d.length === 13 && d.startsWith('521')) return d;
+  return null;
+}
+async function hmacSHA256Hex(secret, data) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function getOTP(secret, phone, windowOffset = 0) {
+  const window = Math.floor(Date.now() / 600000) + windowOffset; // 10-min windows
+  return hmacSHA256Hex(secret, phone + ':' + window).then(h => h.replace(/\D/g, '').slice(0, 6).padStart(6, '0'));
+}
+async function verifyOTP(secret, phone, code) {
+  for (let w = -1; w <= 1; w++) {
+    const otp = await getOTP(secret, phone, w);
+    if (otp === String(code).padStart(6, '0')) return true;
+  }
+  return false;
+}
+function base64url(data) {
+  return btoa(JSON.stringify(data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+}
+async function makeToken(secret, phone) {
+  const payload = { phone, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
+  const p = base64url(payload);
+  const sig = await hmacSHA256Hex(secret, p);
+  return p + '.' + sig;
+}
+async function verifyToken(secret, token) {
+  const [p, sig] = (token || '').split('.');
+  if (!p || !sig) return null;
+  const expected = await hmacSHA256Hex(secret, p);
+  // Comparación a tiempo constante: byte a byte sobre Uint8Array
+  const a = new Uint8Array(sig.length);
+  const b = new Uint8Array(expected.length);
+  for (let i = 0; i < sig.length; i++) a[i] = sig.charCodeAt(i);
+  for (let i = 0; i < expected.length; i++) b[i] = expected.charCodeAt(i);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  if (diff !== 0) return null;
+  let payload;
+  try { payload = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
+  if (payload.exp < Date.now()) return null;
+  return payload;
+}
+function checkRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  let rec = map.get(key);
+  if (!rec || now - rec.firstTs > windowMs) rec = { count: 0, firstTs: now };
+  if (rec.count >= max) return { allowed: false, rec };
+  rec.count++; map.set(key, rec);
+  return { allowed: true, rec };
+}
 // Groq: único proveedor de IA. Requiere secret GROQ_API_KEY.
 async function callGroq(env, prompt, isQA) {
   if (!env.GROQ_API_KEY) return { err: "no-groq-key" };
@@ -186,6 +249,122 @@ export default {
       if (req.method !== "GET") return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405, headers: { ...cors, "Content-Type": "application/json" } });
       if (!env.EP_URL_KEY) return new Response(JSON.stringify({ error: "unlock no configurado" }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
       return new Response(JSON.stringify({ key: env.EP_URL_KEY, ver: env.EP_URL_KEY_VER || "1" }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // WA Relay — Healthcheck
+    if (url.pathname === "/api/wa/status" && req.method === "GET") {
+      return new Response(JSON.stringify({ ok: true, service: 'eminus-wa-relay' }), { headers: { ...cors, "Content-Type": "application/json" } });
+    }
+    // WA Relay — Enroll: genera y envía OTP
+    if (url.pathname === "/api/wa/enroll" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        // Rate limit 3/hora por phone
+        const rl = checkRateLimit(_waEnrollLimit, phone, 3, 3600000);
+        if (!rl.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite de envíos alcanzado, espera 1 hora' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const otp = await getOTP(secret, phone);
+        // Envía por WAHA
+        const wahaUrl = env.WAHA_URL;
+        const wahaKey = env.WAHA_API_KEY;
+        if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const controller = new AbortController();
+        const t = setTimeout(() => controller.abort(), 10000);
+        try {
+          const resp = await fetch(`${wahaUrl}/api/sendText`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
+            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `Eminus Plus: tu código de verificación es ${otp}. Caduca en 10 minutos.` }),
+            signal: controller.signal
+          });
+          clearTimeout(t);
+          if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
+        } catch (e) {
+          clearTimeout(t);
+          return new Response(JSON.stringify({ ok: false, error: 'no se pudo enviar el código' }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true, sent: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Verify: valida OTP y emite token
+    if (url.pathname === "/api/wa/verify" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const code = String(body.code || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const valid = await verifyOTP(secret, phone, code);
+        if (!valid) return new Response(JSON.stringify({ ok: false, error: 'código inválido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const token = await makeToken(secret, phone);
+        return new Response(JSON.stringify({ ok: true, token }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Send: valida token, rate limits, plantilla fija, envía
+    if (url.pathname === "/api/wa/send" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const token = String(body.token || '').trim();
+        const kind = String(body.kind || '').trim();
+        const items = Array.isArray(body.items) ? body.items : [];
+        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado', relink: true }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const payload = await verifyToken(secret, token);
+        if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const phone = payload.phone;
+        // Rate limits por phone del token: 30/hora, 200/día
+        const rlH = checkRateLimit(_waSendHourLimit, phone, 30, 3600000);
+        if (!rlH.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite horario alcanzado (30/h)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        const rlD = checkRateLimit(_waSendDayLimit, phone, 200, 86400000);
+        if (!rlD.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite diario alcanzado (200/d)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        // Valida items
+        if (!items.length) return new Response(JSON.stringify({ ok: false, error: 'sin items' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        for (const it of items) {
+          if (!it.titulo || !it.curso || !it.vence) return new Response(JSON.stringify({ ok: false, error: 'item inválido (requiere titulo, curso, vence)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        // Construye mensaje con PLANTILLA FIJA (anti-rebranding)
+        let msg = '📚 Eminus Plus\n';
+        if (kind === 'digest') msg += `Tienes ${items.length} pendiente(s):\n`;
+        for (const it of items) {
+          msg += `• ${String(it.titulo).trim()} — ${String(it.curso).trim()} — vence ${String(it.vence).trim()}\n`;
+        }
+        msg += '\n— Mensaje automático de Eminus Plus';
+        // Envía por WAHA
+        const wahaUrl = env.WAHA_URL;
+        const wahaKey = env.WAHA_API_KEY;
+        if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const controller = new AbortController();
+        const t = setTimeout(() => controller.abort(), 10000);
+        let wahaId = null;
+        try {
+          const resp = await fetch(`${wahaUrl}/api/sendText`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
+            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: msg }),
+            signal: controller.signal
+          });
+          clearTimeout(t);
+          if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
+          const j = await resp.json().catch(() => ({}));
+          wahaId = j.id || j.messageId || null;
+        } catch (e) {
+          clearTimeout(t);
+          return new Response(JSON.stringify({ ok: false, error: 'no se pudo enviar el mensaje' }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true, id: wahaId }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
     }
     // Buzón sugerencias — POST /api/suggest (anti-spam profesional, sin exponer webhook)
     if (url.pathname === "/api/suggest") {

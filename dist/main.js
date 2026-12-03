@@ -808,7 +808,7 @@ function getBrandDefaultHex(){
     return null;
   }catch{ return null; }
 }
-const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } } };
+const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } }, waha:{ enabled:false, url:'http://100.101.135.90:3000', key:'', session:'eminus', phone:'', onNew:true, onDue:false } };
 const EP_URGENCY_LEVELS = ['urgent', 'warning', 'safe'];
 const EP_URGENCY_META = {
   urgent: { name:'Urgente', desc:'Vencido · hoy · foros nuevos' },
@@ -864,7 +864,9 @@ function loadEpConfig(){
       // al default de la extensión; el morado solo vuelve por detección real o elección explícita
       else if(!j.accent || _acc==='#004a99' || _acc==='#5b2c83') delete j.accent;
     }
-    return { ...EP_DEFAULT_CONFIG, ...j, urgency: __ep_normUrgency(j.urgency) };
+    const cfg = { ...EP_DEFAULT_CONFIG, ...j, urgency: __ep_normUrgency(j.urgency) };
+    cfg.waha = Object.assign({}, EP_DEFAULT_CONFIG.waha, (j && j.waha) || {});
+    return cfg;
   }catch{
     try{ const det=getBrandDefaultHex(); return { ...EP_DEFAULT_CONFIG, accent: det||EP_DEFAULT_CONFIG.accent }; }catch{ return { ...EP_DEFAULT_CONFIG }; }
   }
@@ -12650,6 +12652,43 @@ function renderEpConfigSections(w){
         </div>
       </div>
       <div class="ep-cfg-group">
+        <p class="ep-cfg-label">Notificaciones WhatsApp</p>
+        <div class="ep-cfg-desc" style="margin-bottom:8px; font-size:11px; color:#64748b;">La lada 52 y el 1 se agregan automáticamente. Solo escribe 10 dígitos.</div>
+        <div class="ep-cfg-row">
+          <div>
+            <div style="font-size:13px; font-weight:600; color:#0f172a;" class="ep-cfg-title-dark">Activar</div>
+            <div class="ep-cfg-desc">Habilita el envío de avisos por WhatsApp mediante WAHA.</div>
+          </div>
+          <button class="ep-toggle ${cfg.waha?.enabled?'on':''}" data-ntf-toggle="waha.enabled" aria-label="Activar notificaciones WhatsApp"></button>
+        </div>
+        <div class="ep-cfg-row" style="margin-top:8px;">
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Teléfono (10 dígitos, sin lada)</div>
+            <input type="tel" class="ep-config-input" data-waha-field="phone" value="${cfg.waha?.phone||''}" placeholder="2283119258" spellcheck="false" maxlength="10" inputmode="numeric" style="width:100%; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a;">
+          </div>
+        </div>
+        <!-- Vinculación OTP -->
+        <div class="ep-cfg-row" style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="ep-config-btn" id="ep-wa-enroll" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviar código</button>
+          <input type="text" class="ep-config-input" id="ep-wa-otp" placeholder="Código de 6 dígitos" maxlength="6" inputmode="numeric" style="width:140px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a; display:none;">
+          <button class="ep-config-btn" id="ep-wa-verify" style="width:auto; padding:0 12px; height:30px; font-size:11px; display:none;">Verificar</button>
+        </div>
+        <!-- Programación de envíos -->
+        <div class="ep-cfg-row" style="margin-top:10px;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Modo de envío</div>
+          <select id="ep-wa-sched-mode" data-wa-sched="mode" style="padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; background:#fff; color:#0f172a; min-width:180px;">
+            <option value="event">Instantáneo (con cada aviso)</option>
+            <option value="daily">Resumen diario</option>
+          </select>
+        </div>
+        <div class="ep-cfg-row" id="ep-wa-sched-daily" style="margin-top:8px; display:none; gap:8px; flex-wrap:wrap; align-items:center;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Hora (HH:MM)</div>
+          <input type="time" class="ep-config-input" data-wa-sched="time" style="padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; background:#fff; color:#0f172a; width:120px;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Días (0=dom..6=sáb, coma)</div>
+          <input type="text" class="ep-config-input" data-wa-sched="days" placeholder="1,2,3,4,5" style="flex:1; min-width:160px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a;">
+        </div>
+      </div>
+      <div class="ep-cfg-group">
         <p class="ep-cfg-label">Estado</p>
         <div class="ep-cfg-row" style="align-items:flex-start;">
           <div>
@@ -12659,6 +12698,10 @@ function renderEpConfigSections(w){
         </div>
         <div style="margin-top:10px;">
           <button class="ep-config-btn" id="ep-notif-test" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviar notificación de prueba</button>
+        </div>
+        <div style="margin-top:8px;">
+          <button class="ep-config-btn" id="ep-notif-wa-test" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Probar WhatsApp</button>
+          <div id="ep-notif-wa-status" style="margin-top:6px; font-size:12px; font-weight:600; color:#0f172a;"></div>
         </div>
       </div>
     `;
@@ -12674,7 +12717,50 @@ function renderEpConfigSections(w){
         b.style.color = on ? '#fff' : (__epnDark ? '#cbd5e1' : '#475569');
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
-      ntfSec.querySelectorAll('[data-ntf-toggle]').forEach(b => b.classList.toggle('on', !!c2[b.dataset.ntfToggle]));
+      // Flat toggles (notifNew, etc.)
+      ntfSec.querySelectorAll('[data-ntf-toggle]:not([data-ntf-toggle^="waha."])').forEach(b => b.classList.toggle('on', !!c2[b.dataset.ntfToggle]));
+      // WAHA nested toggles
+      ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(b => {
+        const [parent, child] = b.dataset.ntfToggle.split('.');
+        b.classList.toggle('on', !!(c2[parent] && c2[parent][child]));
+      });
+      // WAHA text inputs
+      ntfSec.querySelectorAll('[data-waha-field]').forEach(inp => {
+        const field = inp.dataset.wahaField;
+        if (c2.waha && c2.waha[field] !== undefined) inp.value = c2.waha[field];
+      });
+      // Schedule fields (data-wa-sched)
+      const sched = c2.waha?.schedule || {};
+      const modeSel = ntfSec.querySelector('#ep-wa-sched-mode');
+      const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
+      if (modeSel) modeSel.value = sched.mode || 'event';
+      if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
+      ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
+        const field = inp.dataset.waSched;
+        if (sched[field] !== undefined) inp.value = sched[field];
+      });
+      // WhatsApp link status in wa-status line
+      const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
+      const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
+      const otpInput = ntfSec.querySelector('#ep-wa-otp');
+      const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
+      const hasSession = !!(c2.waha && c2.waha.session);
+      if (waStatusEl && !waStatusEl.dataset.userSet) {
+        if (hasSession) {
+          waStatusEl.textContent = 'WhatsApp vinculada ✓';
+          waStatusEl.style.color = 'var(--ep-accent)';
+        } else if (c2.waha?.enabled && c2.waha?.phone) {
+          waStatusEl.textContent = 'WhatsApp: pendiente de verificación';
+          waStatusEl.style.color = '#f59e0b';
+        } else {
+          waStatusEl.textContent = 'Vincula tu WhatsApp para recibir avisos';
+          waStatusEl.style.color = '#94a3b8';
+        }
+      }
+      // Reset OTP UI state on repaint
+      if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
+      if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
+      if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
       const st = ntfSec.querySelector('#ep-notif-status');
       const hint = ntfSec.querySelector('#ep-notif-hint');
       if (st && hint) {
@@ -12725,6 +12811,179 @@ function renderEpConfigSections(w){
       try { chrome.runtime.sendMessage({ action:'epNotifTest' }, () => { void chrome.runtime.lastError; }); } catch {}
       try{ navigator.vibrate?.(10); }catch{}
     });
+    ntfSec.querySelector('#ep-notif-wa-test')?.addEventListener('click', ()=>{
+      try {
+        chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
+          void chrome.runtime.lastError;
+          const wa = resp?.waha;
+          const st = ntfSec.querySelector('#ep-notif-wa-status');
+          if (!st) return;
+          if (wa && wa.ok) {
+            st.textContent = 'WhatsApp: enviado OK';
+            st.style.color = 'var(--ep-accent)';
+          } else if (wa && wa.ok === false) {
+            st.textContent = 'WhatsApp: error ' + (wa.error || 'desconocido');
+            st.style.color = '#ef4444';
+          } else {
+            st.textContent = 'WhatsApp: no configurado o desactivado';
+            st.style.color = '#94a3b8';
+          }
+        });
+      } catch {}
+      try{ navigator.vibrate?.(10); }catch{}
+    });
+    // WAHA text inputs — input con debounce 400ms, solo dígitos, máx 10
+    ntfSec.querySelectorAll('[data-waha-field]').forEach(inp=>{
+      let debounceTimer = null;
+      inp.addEventListener('input', (e)=>{
+        // Sanitizar: solo dígitos, máx 10
+        const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+        if (clean !== e.target.value) e.target.value = clean;
+        // Debounce guardado
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          const field = inp.dataset.wahaField;
+          const cur = loadEpConfig();
+          if (!cur.waha) cur.waha = {};
+          cur.waha[field] = clean;
+          saveEpConfig(cur);
+          try{ navigator.vibrate?.(10); }catch{}
+        }, 400);
+      });
+      // Blur: validación amable — avisar si faltan dígitos
+      inp.addEventListener('blur', ()=>{
+        const val = inp.value.replace(/\D/g, '');
+        const waStatus = ntfSec.querySelector('#ep-notif-wa-status');
+        if (waStatus && val.length < 10 && val.length > 0) {
+          waStatus.textContent = 'WhatsApp: faltan dígitos del número';
+          waStatus.style.color = '#94a3b8';
+        }
+      });
+    });
+    // OTP Enrollment: "Enviar código" → epWaEnroll
+    const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
+    const otpInput = ntfSec.querySelector('#ep-wa-otp');
+    const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
+    const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
+    if (enrollBtn) {
+      enrollBtn.addEventListener('click', () => {
+        const phoneInp = ntfSec.querySelector('[data-waha-field="phone"]');
+        const phone = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
+        if (!phone || phone.length !== 10) {
+          if (waStatusEl) { waStatusEl.textContent = 'WhatsApp: ingresa un teléfono de 10 dígitos'; waStatusEl.style.color = '#ef4444'; }
+          try{ navigator.vibrate?.(6); }catch{}
+          return;
+        }
+        enrollBtn.disabled = true;
+        enrollBtn.textContent = 'Enviando...';
+        try {
+          chrome.runtime.sendMessage({ action: 'epWaEnroll', phone }, (resp) => {
+            void chrome.runtime.lastError;
+            enrollBtn.disabled = false;
+            enrollBtn.textContent = 'Enviar código';
+            if (resp && resp.ok) {
+              if (waStatusEl) { waStatusEl.textContent = 'Te enviamos un código por WhatsApp'; waStatusEl.style.color = 'var(--ep-accent)'; }
+              if (otpInput) otpInput.style.display = 'inline-block';
+              if (verifyBtn) verifyBtn.style.display = 'inline-block';
+              if (otpInput) otpInput.focus();
+            } else {
+              if (waStatusEl) { waStatusEl.textContent = 'Error: ' + (resp?.error || 'no se pudo enviar'); waStatusEl.style.color = '#ef4444'; }
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        } catch {}
+      });
+    }
+    // OTP Verify: "Verificar" → epWaVerify
+    if (verifyBtn) {
+      verifyBtn.addEventListener('click', () => {
+        const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
+        if (!code || code.length !== 6) {
+          if (waStatusEl) { waStatusEl.textContent = 'WhatsApp: ingresa el código de 6 dígitos'; waStatusEl.style.color = '#ef4444'; }
+          try{ navigator.vibrate?.(6); }catch{}
+          return;
+        }
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = 'Verificando...';
+        try {
+          chrome.runtime.sendMessage({ action: 'epWaVerify', code }, (resp) => {
+            void chrome.runtime.lastError;
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = 'Verificar';
+            if (resp && resp.ok) {
+              if (waStatusEl) { waStatusEl.textContent = 'WhatsApp vinculada ✓'; waStatusEl.style.color = 'var(--ep-accent)'; }
+              if (otpInput) { otpInput.value = ''; otpInput.style.display = 'none'; }
+              if (verifyBtn) verifyBtn.style.display = 'none';
+              __epnPaint();
+            } else {
+              if (waStatusEl) { waStatusEl.textContent = 'Código inválido: ' + (resp?.error || 'intenta de nuevo'); waStatusEl.style.color = '#ef4444'; }
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        } catch {}
+      });
+    }
+    // Schedule mode select: show/hide daily inputs
+    const modeSelect = ntfSec.querySelector('#ep-wa-sched-mode');
+    const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
+    if (modeSelect && dailyRow) {
+      modeSelect.addEventListener('change', () => {
+        dailyRow.style.display = modeSelect.value === 'daily' ? 'flex' : 'none';
+        // Save mode immediately
+        const cur = loadEpConfig();
+        if (!cur.waha) cur.waha = {};
+        if (!cur.waha.schedule) cur.waha.schedule = {};
+        cur.waha.schedule.mode = modeSelect.value;
+        saveEpConfig(cur);
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+    }
+    // Schedule inputs: time and days → save to cfg.waha.schedule
+    ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const field = inp.dataset.waSched;
+        const cur = loadEpConfig();
+        if (!cur.waha) cur.waha = {};
+        if (!cur.waha.schedule) cur.waha.schedule = {};
+        let val = inp.value.trim();
+        if (field === 'time') {
+          // Validate HH:MM
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
+            if (waStatusEl) { waStatusEl.textContent = 'Hora inválida (usa HH:MM 24h)'; waStatusEl.style.color = '#ef4444'; }
+            inp.focus();
+            return;
+          }
+        } else if (field === 'days') {
+          // Validate comma-separated 0-6
+          const parts = val.split(',').map(s => s.trim()).filter(s => s);
+          const nums = parts.map(Number);
+          if (parts.length && nums.some(n => !Number.isInteger(n) || n < 0 || n > 6)) {
+            if (waStatusEl) { waStatusEl.textContent = 'Días inválidos (0-6 separados por comas)'; waStatusEl.style.color = '#ef4444'; }
+            inp.focus();
+            return;
+          }
+          val = nums.join(',');
+        }
+        cur.waha.schedule[field] = val;
+        saveEpConfig(cur);
+        if (waStatusEl) { waStatusEl.textContent = 'Programación guardada'; waStatusEl.style.color = 'var(--ep-accent)'; }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+    });
+    // WAHA toggles (nested keys)
+    ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const key = btn.dataset.ntfToggle; // e.g. "waha.enabled"
+        const [parent, child] = key.split('.');
+        const cur = loadEpConfig();
+        if (!cur[parent]) cur[parent] = {};
+        cur[parent][child] = !cur[parent][child];
+        saveEpConfig(cur);
+        btn.classList.toggle('on', !!cur[parent][child]);
+        try{ navigator.vibrate?.(10); }catch{}
+        __epnPaint();
+      });
+    });
     // Revisión manual COMPLETA: tocar el estado "Notificaciones activas" fuerza un
     // check del SW (misma lógica que alarm/startup — sin depender de la consola del SW)
     const _stChk = ntfSec.querySelector('#ep-notif-status');
@@ -12739,7 +12998,50 @@ function renderEpConfigSections(w){
     }
     __epnPaint();
   } else if(ntfSec){
-    ntfSec.querySelectorAll('[data-ntf-toggle]').forEach(b => b.classList.toggle('on', !!cfg[b.dataset.ntfToggle]));
+    // Flat toggles (notifNew, etc.)
+    ntfSec.querySelectorAll('[data-ntf-toggle]:not([data-ntf-toggle^="waha."])').forEach(b => b.classList.toggle('on', !!cfg[b.dataset.ntfToggle]));
+    // WAHA nested toggles
+    ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(b => {
+      const [parent, child] = b.dataset.ntfToggle.split('.');
+      b.classList.toggle('on', !!(cfg[parent] && cfg[parent][child]));
+    });
+    // WAHA text inputs
+    ntfSec.querySelectorAll('[data-waha-field]').forEach(inp => {
+      const field = inp.dataset.wahaField;
+      if (cfg.waha && cfg.waha[field] !== undefined) inp.value = cfg.waha[field];
+    });
+    // Schedule fields (data-wa-sched)
+    const sched = cfg.waha?.schedule || {};
+    const modeSel = ntfSec.querySelector('#ep-wa-sched-mode');
+    const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
+    if (modeSel) modeSel.value = sched.mode || 'event';
+    if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
+    ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
+      const field = inp.dataset.waSched;
+      if (sched[field] !== undefined) inp.value = sched[field];
+    });
+    // WhatsApp link status in wa-status line
+    const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
+    const hasSession = !!(cfg.waha && cfg.waha.session);
+    if (waStatusEl && !waStatusEl.dataset.userSet) {
+      if (hasSession) {
+        waStatusEl.textContent = 'WhatsApp vinculada ✓';
+        waStatusEl.style.color = 'var(--ep-accent)';
+      } else if (cfg.waha?.enabled && cfg.waha?.phone) {
+        waStatusEl.textContent = 'WhatsApp: pendiente de verificación';
+        waStatusEl.style.color = '#f59e0b';
+      } else {
+        waStatusEl.textContent = 'Vincula tu WhatsApp para recibir avisos';
+        waStatusEl.style.color = '#94a3b8';
+      }
+    }
+    // Reset OTP UI state on repaint
+    const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
+    const otpInput = ntfSec.querySelector('#ep-wa-otp');
+    const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
+    if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
+    if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
+    if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
     const ths = (Array.isArray(cfg.notifThresholds) && cfg.notifThresholds.length) ? [...new Set(cfg.notifThresholds.map(Number))].sort((a,b)=>b-a) : [24,6,1];
     const __epnDark2 = !!cfg.dark;
     ntfSec.querySelectorAll('.ep-notif-th').forEach(b => {
