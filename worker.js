@@ -664,6 +664,20 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
+    // WA Relay — Envcheck: diagnóstico de entorno (origen = extensión, candado EXT_ID)
+    if (url.pathname === "/api/wa/envcheck" && req.method === "GET") {
+      return new Response(JSON.stringify({
+        ok: true,
+        env: {
+          vmSecret: !!env.WM_VM_SECRET,
+          upstashUrl: !!env.UPSTASH_REDIS_REST_URL,
+          upstashToken: !!env.UPSTASH_REDIS_REST_TOKEN,
+          wahaUrl: !!env.WAHA_URL,
+          wahaKey: !!env.WAHA_API_KEY,
+          relaySecret: !!env.WAHA_RELAY_SECRET
+        }
+      }), { headers: { ...cors, "Content-Type": "application/json" } });
+    }
     // WA Relay — Enroll: genera y envía OTP
     if (url.pathname === "/api/wa/enroll" && req.method === "POST") {
       try {
