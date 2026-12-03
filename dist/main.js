@@ -12695,6 +12695,13 @@ function renderEpConfigSections(w){
             <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="6" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Sáb</label>
           </div>
         </div>
+        <!-- Revisión desde el servidor -->
+        <div class="ep-cfg-row" style="margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:6px;">Revisión desde el servidor</div>
+          <div id="ep-wa-account-status" style="font-size:12px; color:#64748b; margin-bottom:8px;">Cuenta no registrada para revisión automática</div>
+          <button class="ep-config-btn" id="ep-wa-account-register" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Registrar cuenta</button>
+          <div class="ep-cfg-desc" style="margin-top:6px; font-size:11px; color:#64748b;">Con la PC apagada, el servidor revisa y envía igual.</div>
+        </div>
       </div>
       <div class="ep-cfg-group">
         <p class="ep-cfg-label">Estado</p>
@@ -12772,6 +12779,34 @@ function renderEpConfigSections(w){
           waStatusEl.textContent = 'Vincula tu WhatsApp para recibir avisos';
           waStatusEl.style.color = '#94a3b8';
         }
+      }
+      // Revisión desde el servidor — consultar estado
+      const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+      if (accountStatusEl) {
+        accountStatusEl.textContent = 'Consultando estado...';
+        accountStatusEl.style.color = '#64748b';
+        try {
+          chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
+            void chrome.runtime.lastError;
+            const statusEl = ntfSec.querySelector('#ep-wa-account-status');
+            if (!statusEl) return;
+            if (resp && resp.ok) {
+              if (resp.registered) {
+                statusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
+                statusEl.style.color = 'var(--ep-accent)';
+              } else {
+                statusEl.textContent = 'Cuenta no registrada para revisión automática';
+                statusEl.style.color = '#64748b';
+              }
+            } else if (resp && resp.error === 'no_session') {
+              statusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+              statusEl.style.color = '#ef4444';
+            } else {
+              statusEl.textContent = 'Cuenta no registrada para revisión automática';
+              statusEl.style.color = '#64748b';
+            }
+          });
+        } catch {}
       }
       // Reset OTP UI state on repaint
       if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
@@ -12939,6 +12974,33 @@ function renderEpConfigSections(w){
         } catch {}
       });
     }
+    // Revisión desde el servidor — botón "Registrar cuenta" → epWaRegisterAccount
+    const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
+    const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+    if (registerBtn && accountStatusEl) {
+      registerBtn.addEventListener('click', () => {
+        registerBtn.disabled = true;
+        registerBtn.textContent = 'Registrando...';
+        try {
+          chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+            void chrome.runtime.lastError;
+            registerBtn.disabled = false;
+            registerBtn.textContent = 'Registrar cuenta';
+            if (resp && resp.ok) {
+              accountStatusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
+              accountStatusEl.style.color = 'var(--ep-accent)';
+            } else if (resp && resp.error === 'no_session') {
+              accountStatusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+              accountStatusEl.style.color = '#ef4444';
+            } else {
+              accountStatusEl.textContent = 'Error: ' + (resp?.error || 'no se pudo registrar');
+              accountStatusEl.style.color = '#ef4444';
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        } catch {}
+      });
+    }
     // Schedule mode select: show/hide daily inputs
     const modeSelect = ntfSec.querySelector('#ep-wa-sched-mode');
     const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
@@ -13073,6 +13135,34 @@ function renderEpConfigSections(w){
     if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
     if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
     if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
+    // Revisión desde el servidor — consultar estado
+    const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+    if (accountStatusEl) {
+      accountStatusEl.textContent = 'Consultando estado...';
+      accountStatusEl.style.color = '#64748b';
+      try {
+        chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
+          void chrome.runtime.lastError;
+          const statusEl = ntfSec.querySelector('#ep-wa-account-status');
+          if (!statusEl) return;
+          if (resp && resp.ok) {
+            if (resp.registered) {
+              statusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
+              statusEl.style.color = 'var(--ep-accent)';
+            } else {
+              statusEl.textContent = 'Cuenta no registrada para revisión automática';
+              statusEl.style.color = '#64748b';
+            }
+          } else if (resp && resp.error === 'no_session') {
+            statusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+            statusEl.style.color = '#ef4444';
+          } else {
+            statusEl.textContent = 'Cuenta no registrada para revisión automática';
+            statusEl.style.color = '#64748b';
+          }
+        });
+      } catch {}
+    }
     const ths = (Array.isArray(cfg.notifThresholds) && cfg.notifThresholds.length) ? [...new Set(cfg.notifThresholds.map(Number))].sort((a,b)=>b-a) : [24,6,1];
     const __epnDark2 = !!cfg.dark;
     ntfSec.querySelectorAll('.ep-notif-th').forEach(b => {

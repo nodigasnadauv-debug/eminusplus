@@ -42,4 +42,14 @@ node tools/template-preview.mjs
 
 ---
 
+## Revisión desde el servidor (PC apagada)
+
+La VM despierta cada hora de **7 am a 11 pm (hora de México)**, llama al cerebro en **Vercel**; Vercel guarda **cuentas y recordatorios (Upstash)**, detecta **tareas nuevas y vencimientos**, y la VM manda el WhatsApp por **WAHA**.
+
+**Paso del usuario**: en la extensión, botón **"Registrar cuenta"** (requiere estar iniciado sesión en `eminus.uv.mx`).
+
+Referencia: `docs/vm-scheduler.md` para el **crontab** y **secretos**. El flujo **OTP** y **Tailscale** se mantiene.
+
+---
+
 > **Nota:** el campo Teléfono se usa tal cual (solo dígitos, sin +, 10 dígitos nacionales).

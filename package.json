@@ -12,7 +12,10 @@
     "check:tools": "node --check tools/waha-check.mjs",
     "check:waha-cfg": "node tools/check-waha-config.mjs",
     "check:waha-bg": "node tools/check-bg-waha.mjs",
-    "check:all": "npm run check && npm run check:bg && npm run check:manifest && npm run check:tools && npm run check:waha-cfg && npm run check:waha-bg",
+    "check:relay": "node tools/check-relay.mjs",
+    "check:sched": "node tools/check-scheduler.mjs",
+    "cycle": "node tools/vm-cycle.mjs",
+    "check:all": "npm run check && npm run check:bg && npm run check:manifest && npm run check:tools && npm run check:waha-cfg && npm run check:waha-bg && npm run check:relay && npm run check:sched",
     "preview": "node tools/template-preview.mjs"
   }
 }

@@ -16,6 +16,8 @@ function envFromProcess() {
     WAHA_URL: (process.env && process.env.WAHA_URL) || undefined,
     WAHA_API_KEY: (process.env && process.env.WAHA_API_KEY) || undefined,
     WAHA_RELAY_SECRET: (process.env && process.env.WAHA_RELAY_SECRET) || undefined,
+    UPSTASH_REDIS_REST_URL: (process.env && process.env.UPSTASH_REDIS_REST_URL) || undefined,
+    UPSTASH_REDIS_REST_TOKEN: (process.env && process.env.UPSTASH_REDIS_REST_TOKEN) || undefined,
   };
 }
 

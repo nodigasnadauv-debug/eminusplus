@@ -163,6 +163,8 @@ async function eminusAutoLogin(username, password){
           // EP notif: persiste el token para que el check desde el SW pueda fetch sin pestaña abierta
           try { const _tok = String(j.token || j.accessToken || j.access_token).replace(/^Bearer /,''); if (_tok) await chrome.storage.local.set({ ep_eminus_token: { t: _tok, ts: Date.now() } }); } catch {}
           console.log('[EP] Auto-login Eminus OK (JSON)');
+          // Auto re-push de cuenta WAHA al refrescar token Eminus (S05)
+          try { epnPushAccount().catch(() => {}); } catch {}
           return true;
         }
       }
@@ -1524,6 +1526,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
+  // Registro de cuenta para revisión del servidor (S05)
+  if (message.action === 'epWaRegisterAccount') {
+    (async () => {
+      try {
+        const res = await epnPushAccount();
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  // Estado de registro de cuenta (S05)
+  if (message.action === 'epWaAccountStatus') {
+    (async () => {
+      try {
+        const r = await chrome.storage.local.get(['ep_waha_account_v1', 'ep_eminus_token', 'ep_waha_token_v1']);
+        const acc = r && r.ep_waha_account_v1;
+        const hasEminusToken = !!(r && r.ep_eminus_token);
+        const hasRelayToken = !!(r && r.ep_waha_token_v1);
+        const recent = acc && (Date.now() - (acc.ts || 0)) < 48 * 3600 * 1000;
+        sendResponse({
+          registered: !!acc && recent && hasEminusToken && hasRelayToken,
+          account: acc || null,
+          hasEminusToken,
+          hasRelayToken
+        });
+      } catch (e) { sendResponse({ registered: false, account: null, error: String(e) }); }
+    })();
+    return true;
+  }
 
   return true;
 });
@@ -1546,6 +1577,7 @@ const WAHA_KEY_INTERNO = '85b7e205ccf9c7097ac6c79331bcaf2d0bde9253ebb405ef';
 const WAHA_SESSION_INTERNO = 'eminus';
 // Relay (Cloudflare Worker): enrol/verify/send por OTP — funciona en cualquier máquina
 const RELAY_URL_INTERNO = 'https://eminusplus.vercel.app'; // Vercel primero; el Worker de Cloudflare queda como alternativo vía ajustes
+const RELAY_ACCOUNT_PATH = '/api/wa/account';
 
 async function epnReadSettings() {
   let c = {};
@@ -1689,6 +1721,8 @@ async function epnWahaTokenGet() {
 async function epnWahaTokenSet(token, phone) {
   try {
     await chrome.storage.local.set({ ep_waha_token_v1: { token, phone, ts: Date.now() } });
+    // Auto re-push de cuenta WAHA al vincular token relay (S05)
+    try { epnPushAccount().catch(() => {}); } catch {}
     return true;
   } catch { return false; }
 }
@@ -1725,6 +1759,95 @@ async function epnWaSend(kind, items) {
     return { ok: false, relink: true };
   }
   return { ok: res.ok, status: res.status, json: res.json };
+}
+
+// Recopila payload para registro de cuenta WAHA en relay
+// phone: JID canónico 521+10 (reusa epnSanitizePhone)
+// eminusToken: string del token desde chrome.storage.local 'ep_eminus_token' (campo .t o string directo)
+// schedule: desde settings waha.schedule
+// reminders: desde 'ep_notif_tasks_v1' -> array de {idActividad, thresholdHours: 24, mode: 'due'}
+async function epnCollectAccountPayload(phone) {
+  const cleanPhone = epnSanitizePhone(phone);
+  if (!cleanPhone) return { ok: false, error: 'Teléfono inválido' };
+
+  // Eminus token: enviar como STRING (worker espera String(body.eminusToken||'').trim())
+  let eminusToken = '';
+  try {
+    const r = await chrome.storage.local.get(['ep_eminus_token']);
+    const t = r && r.ep_eminus_token;
+    if (t && t.t) eminusToken = String(t.t);
+    else if (typeof t === 'string' && t) eminusToken = t;
+  } catch {}
+  if (!eminusToken) return { ok: false, error: 'sin sesión de Eminus (entra a eminus.uv.mx)' };
+
+  // Schedule desde settings waha
+  const settings = await epnReadSettings();
+  const schedule = settings?.waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
+
+  // Reminders desde ep_notif_tasks_v1: cada campana activa -> {idActividad, thresholdHours: 24, mode: 'due'}
+  // El almacenamiento guarda solo { [idActividad]: true }; no hay umbral por tarea, usamos 24h por defecto
+  let reminders = [];
+  try {
+    const r = await chrome.storage.local.get(['ep_notif_tasks_v1']);
+    const tasksMap = r && r.ep_notif_tasks_v1;
+    if (tasksMap && typeof tasksMap === 'object' && !Array.isArray(tasksMap)) {
+      reminders = Object.keys(tasksMap).map(id => ({
+        idActividad: id,
+        thresholdHours: 24,
+        mode: 'due'
+      }));
+    }
+  } catch {}
+
+  return { ok: true, phone: cleanPhone, eminusToken, schedule, reminders };
+}
+
+// Push de cuenta al relay: POST RELAY_URL_INTERNO + '/api/wa/account'
+// Header X-EP-Token (token del usuario relay), payload del helper arriba
+// Guarda resultado en ep_waha_account_v1; devuelve {ok,...}
+async function epnPushAccount() {
+  try {
+    const tok = await epnWahaTokenGet();
+    if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)' };
+
+    const payload = await epnCollectAccountPayload(tok.phone);
+    if (!payload.ok) return payload;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(RELAY_URL_INTERNO + RELAY_ACCOUNT_PATH, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EP-Token': tok.token
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      const json = await res.json().catch(() => ({}));
+      const result = { ok: res.ok, status: res.status, json };
+      // Persistir último registro de cuenta
+      try {
+        await chrome.storage.local.set({
+          ep_waha_account_v1: { ts: Date.now(), ok: result.ok, error: result.error || null, phone: payload.phone }
+        });
+      } catch {}
+      return result;
+    } catch (e) {
+      clearTimeout(timeout);
+      const result = { ok: false, error: String(e) };
+      try {
+        await chrome.storage.local.set({
+          ep_waha_account_v1: { ts: Date.now(), ok: false, error: result.error, phone: payload?.phone || null }
+        });
+      } catch {}
+      return result;
+    }
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
 }
 
 // Formatea item para el relay: {titulo, curso, vence} con fecha legible
@@ -2260,5 +2383,20 @@ try {
       const m = String(nid || '').match(/^epn-(?:new|due)-(\d+)-(\d+)/);
       if (m && Number(m[1]) > 0) epnOpenTaskTarget(m[1], m[2]);
     } catch {}
+  });
+} catch {}
+
+// Auto re-push de cuenta WAHA cuando cambian ep_eminus_token o cfg.waha.schedule (S05)
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const relevant = changes['ep_eminus_token'] || changes['ep_cfg'];
+    if (relevant) {
+      // Debounce simple: evitar storm si cambian varias claves a la vez
+      clearTimeout(window._epnAccountPushDebounce);
+      window._epnAccountPushDebounce = setTimeout(() => {
+        try { epnPushAccount().catch(() => {}); } catch {}
+      }, 500);
+    }
   });
 } catch {}

@@ -5,6 +5,164 @@ const _summLimit = new Map(); // ip -> { count, firstTs, lastTs } para /api/summ
 const _waEnrollLimit = new Map(); // phone -> { count, firstTs } máx 3/hora
 const _waSendHourLimit = new Map(); // phone -> { count, firstTs } máx 30/hora
 const _waSendDayLimit = new Map(); // phone -> { count, firstTs } máx 200/día
+
+// Upstash Redis REST helpers
+async function upGet(env, key) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    return data?.result ?? null;
+  } catch {
+    clearTimeout(t);
+    return null;
+  }
+}
+async function upSet(env, key, value) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/set/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
+async function upSAdd(env, key, member) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/sadd/${encodeURIComponent(key)}/${encodeURIComponent(member)}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
+async function upSMembers(env, key) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return [];
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/smembers/${encodeURIComponent(key)}`, {
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => ({ result: [] }));
+    return data?.result ?? [];
+  } catch {
+    clearTimeout(t);
+    return [];
+  }
+}
+async function upSRem(env, key, member) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/srem/${encodeURIComponent(key)}/${encodeURIComponent(member)}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
+async function upDel(env, key) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/del/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
+async function upLPush(env, key, value) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/lpush/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
+async function upLTrim(env, key, start, stop) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return false;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/ltrim/${encodeURIComponent(key)}/${start}/${stop}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+      signal: controller.signal
+    });
+    clearTimeout(t);
+    return resp.ok;
+  } catch {
+    clearTimeout(t);
+    return false;
+  }
+}
 // FIX SISTÉMICO: hash rápido para cache key (evita colisión prefijo 200)
 function hashKey(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return String(h) + '_' + s.length + '_' + s.slice(0,30); }
 function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys().next().value; map.delete(first); } map.set(key,val); }
@@ -43,18 +201,23 @@ async function makeToken(secret, phone) {
   const sig = await hmacSHA256Hex(secret, p);
   return p + '.' + sig;
 }
+// Comparación a tiempo constante: byte a byte sobre Uint8Array (sin early-exit)
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const ua = new Uint8Array(a.length);
+  const ub = new Uint8Array(b.length);
+  for (let i = 0; i < a.length; i++) ua[i] = a.charCodeAt(i);
+  for (let i = 0; i < b.length; i++) ub[i] = b.charCodeAt(i);
+  let diff = ua.length ^ ub.length;
+  for (let i = 0; i < ua.length; i++) diff |= ua[i] ^ ub[i];
+  return diff === 0;
+}
+
 async function verifyToken(secret, token) {
   const [p, sig] = (token || '').split('.');
   if (!p || !sig) return null;
   const expected = await hmacSHA256Hex(secret, p);
-  // Comparación a tiempo constante: byte a byte sobre Uint8Array
-  const a = new Uint8Array(sig.length);
-  const b = new Uint8Array(expected.length);
-  for (let i = 0; i < sig.length; i++) a[i] = sig.charCodeAt(i);
-  for (let i = 0; i < expected.length; i++) b[i] = expected.charCodeAt(i);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  if (diff !== 0) return null;
+  if (!safeEqual(sig, expected)) return null;
   let payload;
   try { payload = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
   if (payload.exp < Date.now()) return null;
@@ -67,6 +230,22 @@ function checkRateLimit(map, key, max, windowMs) {
   if (rec.count >= max) return { allowed: false, rec };
   rec.count++; map.set(key, rec);
   return { allowed: true, rec };
+}
+function formatVence(fechaTermino, tz = 'America/Mexico_City') {
+  if (!fechaTermino) return 'sin fecha';
+  const due = new Date(fechaTermino);
+  if (isNaN(due.getTime())) return fechaTermino;
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('es-MX', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const dueStr = fmt.format(due);
+  const diffDays = Math.floor((due.setHours(0,0,0,0) - now.setHours(0,0,0,0)) / 86400000);
+  const timeStr = due.toLocaleTimeString('es-MX', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
+  if (diffDays < 0) return `vencida (${dueStr})`;
+  if (diffDays === 0) return `hoy ${timeStr}`;
+  if (diffDays === 1) return `mañana ${timeStr}`;
+  const dayNames = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const dayName = dayNames[due.getDay()];
+  return `${dayName} ${due.getDate()} ${due.toLocaleString('es-MX', { month: 'short', timeZone: tz })}, ${timeStr}`;
 }
 // Groq: único proveedor de IA. Requiere secret GROQ_API_KEY.
 async function callGroq(env, prompt, isQA) {
@@ -253,6 +432,237 @@ export default {
     // WA Relay — Healthcheck
     if (url.pathname === "/api/wa/status" && req.method === "GET") {
       return new Response(JSON.stringify({ ok: true, service: 'eminus-wa-relay' }), { headers: { ...cors, "Content-Type": "application/json" } });
+    }
+    // WA Relay — Account: guarda cuenta con schedule y reminders (origen = extensión, candado EXT_ID)
+    if (url.pathname === "/api/wa/account" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const eminusToken = String(body.eminusToken || '').trim();
+        if (!eminusToken) return new Response(JSON.stringify({ ok: false, error: 'eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const schedule = body.schedule || {};
+        const reminders = Array.isArray(body.reminders) ? body.reminders : [];
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const account = {
+          phone,
+          eminusToken,
+          schedule,
+          reminders,
+          updatedAt: Date.now()
+        };
+        await upSet(env, `wa:acct:${phone}`, account);
+        await upSAdd(env, 'wa:accts', phone);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Cycle: ejecutado por VM con X-VM-Key
+    if (url.pathname === "/api/wa/cycle" && req.method === "POST") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        if (!env.WM_VM_SECRET) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const phones = await upSMembers(env, 'wa:accts');
+        const queue = [];
+        const now = Date.now();
+        const mexicoTZ = 'America/Mexico_City';
+        for (const phone of phones) {
+          const acct = await upGet(env, `wa:acct:${phone}`);
+          if (!acct) continue;
+          const { eminusToken, schedule, reminders } = acct;
+          // Fetch cursos + actividades
+          let courses = [];
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 10000);
+            const resp = await fetch('https://eminus.uv.mx/eminusapi/api/Cursos/getAllCourses', {
+              headers: { 'Authorization': `Bearer ${eminusToken}` },
+              signal: ctrl.signal
+            });
+            clearTimeout(t);
+            if (resp.status === 401) {
+              acct.tokenExpired = true;
+              await upSet(env, `wa:acct:${phone}`, acct);
+              continue;
+            }
+            if (resp.ok) {
+              const data = await resp.json().catch(() => ({}));
+              courses = data?.data || data?.courses || [];
+            }
+          } catch {
+            continue;
+          }
+          // Para cada curso, obtener actividades
+          const allActivities = [];
+          for (const course of courses) {
+            const idCurso = course.idCurso || course.id;
+            if (!idCurso) continue;
+            try {
+              const ctrl = new AbortController();
+              const t = setTimeout(() => ctrl.abort(), 10000);
+              const resp = await fetch(`https://eminus.uv.mx/eminusapi/api/Actividad/getActividadesEstudiante/${idCurso}`, {
+                headers: { 'Authorization': `Bearer ${eminusToken}` },
+                signal: ctrl.signal
+              });
+              clearTimeout(t);
+              if (!resp.ok) continue;
+              const data = await resp.json().catch(() => ({}));
+              const acts = data?.data || data?.actividades || [];
+              for (const act of acts) {
+                allActivities.push({ ...act, idCurso, curso: course.nombre || course.name || 'Sin nombre' });
+              }
+            } catch {
+              continue;
+            }
+          }
+          // Detectar NUEVAS: estadoEntrega vacío y fechaTermino futura
+          const seen = await upSMembers(env, `wa:seen:${phone}`);
+          const seenSet = new Set(seen);
+          const newActivities = [];
+          for (const act of allActivities) {
+            const estadoEntrega = act.estadoEntrega || act.status || '';
+            const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
+            if (!fechaTermino) continue;
+            const dueMs = Date.parse(fechaTermino);
+            if (isNaN(dueMs) || dueMs <= now) continue;
+            if (estadoEntrega && estadoEntrega !== 'Pendiente' && estadoEntrega !== 'pendiente') continue;
+            const key = `${act.idActividad || act.id}:${fechaTermino}`;
+            if (!seenSet.has(key)) {
+              newActivities.push({ ...act, key, dueMs });
+              seenSet.add(key);
+            }
+          }
+          if (newActivities.length) {
+            await upSAdd(env, `wa:seen:${phone}`, ...newActivities.map(a => a.key));
+          }
+          // Evaluar RECORDATORIOS
+          for (const rem of reminders) {
+            const { idActividad, thresholdHours = 24, mode = 'due' } = rem;
+            if (mode === 'due') {
+              // due: vence dentro de thresholdHours y no notificado
+              for (const act of allActivities) {
+                if (act.idActividad !== idActividad && act.id !== idActividad) continue;
+                const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
+                if (!fechaTermino) continue;
+                const dueMs = Date.parse(fechaTermino);
+                if (isNaN(dueMs) || dueMs <= now) continue;
+                const diffHours = (dueMs - now) / 3600000;
+                if (diffHours <= thresholdHours && diffHours > 0) {
+                  const firedKey = `wa:remfired:${phone}:${idActividad}:${thresholdHours}`;
+                  const alreadyFired = await upGet(env, firedKey);
+                  if (!alreadyFired) {
+                    await upSet(env, firedKey, { firedAt: now });
+                    const vence = formatVence(fechaTermino, mexicoTZ);
+                    queue.push({ phone, kind: 'due', items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
+                  }
+                }
+              }
+            } else if (mode === 'daily') {
+              // daily: hora local México dentro de ventana y no notificado hoy
+              const nowMX = new Date(now);
+              const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
+              const [hh, mm] = mxTime.split(':').map(Number);
+              const currentMinutes = hh * 60 + mm;
+              const scheduleTime = schedule.time || '09:00';
+              const [sh, sm] = scheduleTime.split(':').map(Number);
+              const scheduleMinutes = sh * 60 + sm;
+              const windowStart = scheduleMinutes - 30;
+              const windowEnd = scheduleMinutes + 30;
+              if (currentMinutes >= windowStart && currentMinutes <= windowEnd) {
+                const todayKey = `wa:remfired:${phone}:daily:${nowMX.toISOString().slice(0,10)}`;
+                const alreadyFired = await upGet(env, todayKey);
+                if (!alreadyFired) {
+                  const pending = allActivities.filter(a => {
+                    const estadoEntrega = a.estadoEntrega || a.status || '';
+                    return (!estadoEntrega || estadoEntrega === 'Pendiente' || estadoEntrega === 'pendiente');
+                  });
+                  if (pending.length) {
+                    await upSet(env, todayKey, { firedAt: now });
+                    const items = pending.map(a => ({
+                      titulo: a.titulo || a.nombre || 'Actividad',
+                      curso: a.curso,
+                      vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
+                    }));
+                    queue.push({ phone, kind: 'digest', items });
+                  }
+                }
+              }
+            }
+          }
+          // Eventos: actividades nuevas
+          if (newActivities.length) {
+            const items = newActivities.map(a => ({
+              titulo: a.titulo || a.nombre || 'Actividad',
+              curso: a.curso,
+              vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
+            }));
+            queue.push({ phone, kind: 'event', items });
+          }
+        }
+        return new Response(JSON.stringify({ ok: true, queue }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Cycle done: log resultados (origen VM, X-VM-Key)
+    if (url.pathname === "/api/wa/cycle-done" && req.method === "POST") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        if (!env.WM_VM_SECRET) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const body = await req.json().catch(() => ({}));
+        const results = Array.isArray(body.results) ? body.results : [];
+        const logEntry = { ts: Date.now(), results };
+        await upLPush(env, 'wa:log', logEntry);
+        await upLTrim(env, 'wa:log', 0, 49);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — State: estado del scheduler (origen VM, X-VM-Key)
+    if (url.pathname === "/api/wa/state" && req.method === "GET") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        if (!env.WM_VM_SECRET) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!safeEqual(vmKey, env.WM_VM_SECRET)) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const phones = await upSMembers(env, 'wa:accts');
+        const log = await upGet(env, 'wa:log');
+        const lastCycle = log?.result?.[0] || null;
+        return new Response(JSON.stringify({
+          ok: true,
+          accounts: phones.length,
+          lastCycle: lastCycle ? { ts: lastCycle.ts, sent: lastCycle.results?.filter(r => r.ok).length || 0, failed: lastCycle.results?.filter(r => !r.ok).length || 0 } : null
+        }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
     }
     // WA Relay — Enroll: genera y envía OTP
     if (url.pathname === "/api/wa/enroll" && req.method === "POST") {

@@ -129,6 +129,35 @@ Dos modos, mutuamente excluyentes (el usuario elige uno en la UI):
 - **Relay** (worker/Vercel): valida `ext_id` + token + rate-limit; resuelve JID vía WAHA `check-exists`; envía a WAHA `sendText` con plantilla fija "Eminus Plus"; emite/rotá tokens firmados (HMAC-SHA256) válidos 30 días.
 - Sin lógica de negocio en la UI; el SW + relay son los únicos que hablan con WAHA.
 
+## Revisión desde el servidor (funciona con la PC apagada)
+
+### Cómo funciona
+Una **VM programada** (cron hourly 07:00–23:00, zona horaria México/General) ejecuta el *scheduler* que:
+1. Lee las cuentas registradas (token firmado HMAC-SHA256 válido 30 días + teléfono + ext_id).
+2. Para cada cuenta: pide al relay (Vercel) la lista de pendientes/por vencer → el relay escribe trabajos en **Upstash Queue**.
+3. Un *worker* consumidor en la VM lee la cola y envía los mensajes a **WAHA** (NOWEB) usando la plantilla fija "Eminus Plus".
+4. El resultado (éxito/fallo) se registra en logs de la VM; no hay notificación al usuario salvo error crítico.
+
+> **Clave:** la PC del usuario puede estar apagada. El flujo completo corre en la nube (VM → Vercel → Upstash → WAHA).
+
+### Qué hace el usuario
+| Acción | Cuándo / Frecuencia | Detalle |
+|--------|---------------------|---------|
+| **Registrar cuenta** | Una vez al crear la cuenta | En la UI de opciones: botón **Registrar cuenta** → envía `ext_id` + teléfono + token actual al relay; el relay valida y almacena la cuenta para el scheduler. |
+| **Mantener sesión abierta** | Ocasional (≈ cada 2–3 semanas) | Abrir la extensión/página de Eminus con la sesión iniciada refresca silenciosamente el token firmado (HMAC-SHA256) antes de que caduque a los 30 días. Si el token expira, el scheduler deja de procesar esa cuenta hasta que se refresca. |
+
+### Troubleshooting (scheduler)
+
+| Síntoma | Causa probable | Solución |
+|---------|----------------|----------|
+| **Error 403 desde la VM** | Secretos de la VM (`WAHA_API_KEY`, `RELAY_HMAC_SECRET`, `UPSTASH_*`) no coinciden con los del relay/WAHA | Verificar que los secretos en la VM (`.env` o gestor de secretos) sean **idénticos** a los desplegados en Vercel/WAHA. Re-desplegar VM si hubo rotación. |
+| **Error 503 / "queue unavailable"** | Upstash Queue no configurado o credenciales inválidas en la VM | 1) Confirmar `UPSTASH_URL` y `UPSTASH_TOKEN` en `.env` de la VM<br>2) `curl $UPSTASH_URL/health` → 200 OK<br>3) Re-desplegar worker consumidor tras corregir credenciales. |
+| **Token expirado (cuenta no procesada)** | Token HMAC-SHA256 de 30 días caducó sin refresco | Usuario: abrir Eminus con sesión iniciada → token se refresca automáticamente → la siguiente pasada del scheduler (hourly) retoma la cuenta. Si urge: botón **Re-vincular** en UI → nuevo OTP → token fresco. |
+
+### Referencia
+- `docs/vm-scheduler.md` — especificación técnica del scheduler (cron, worker consumidor, colas Upstash, rotación de secretos, logs y alertas).
+
 ## Referencias
 - `docs/deploy-runbook.md` — despliegue de relay, túnel, WAHA, secretos.
 - `tools/relay-check.mjs` — health-check end-to-end (relay → túnel → WAHA) y envío de prueba.
+- `docs/vm-scheduler.md` — especificación técnica del scheduler VM (cron, worker, Upstash, secretos).

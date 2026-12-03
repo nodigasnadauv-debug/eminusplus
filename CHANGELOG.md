@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.15.0] - 2026-12-02
+
+### Added
+- Revisión desde el servidor: la VM despierta cada hora (7am-11pm, hora de México) y consulta el cerebro en Vercel, que guarda cuentas y recordatorios (Upstash), detecta tareas nuevas y por vencer, y devuelve la cola de mensajes que la VM envía por WhatsApp — funciona con la PC apagada.
+- Registro de cuenta desde la extensión (token de sesión de Eminus, horario y campanas) y botón "Registrar cuenta".
+
 ## [3.14.1] - 2026-12-02
 
 ### Changed
