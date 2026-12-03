@@ -1727,14 +1727,34 @@ async function epnWaSend(kind, items) {
   return { ok: res.ok, status: res.status, json: res.json };
 }
 
-// Formatea item para el relay: {titulo, curso, vence} reusando epnFmtLeft
+// Formatea item para el relay: {titulo, curso, vence} con fecha legible
 function epnFormatItem(item) {
   const due = Date.parse(item.fechaEntrega || item.fechaTermino || '') || 0;
-  const leftMs = due - Date.now();
+  const d = due ? new Date(due) : null;
+  let vence = '';
+  if (d) {
+    const dias = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+    const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const hoy = new Date();
+    const esHoy = d.getDate() === hoy.getDate() && d.getMonth() === hoy.getMonth() && d.getFullYear() === hoy.getFullYear();
+    const manana = new Date(hoy);
+    manana.setDate(hoy.getDate() + 1);
+    const esManana = d.getDate() === manana.getDate() && d.getMonth() === manana.getMonth() && d.getFullYear() === manana.getFullYear();
+    const esPasada = d < new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const diaSem = dias[d.getDay()];
+    const dia = d.getDate();
+    const mes = meses[d.getMonth()];
+    if (esHoy) vence = `hoy ${hh}:${mm}`;
+    else if (esManana) vence = `mañana ${hh}:${mm}`;
+    else if (esPasada) vence = `vencida (${diaSem} ${dia} ${mes})`;
+    else vence = `${diaSem} ${dia} ${mes}, ${hh}:${mm}`;
+  }
   return {
     titulo: String(item.titulo || 'Actividad'),
     curso: String(item.courseName || item.course || 'Eminus'),
-    vence: epnFmtLeft(Math.max(0, leftMs))
+    vence
   };
 }
 

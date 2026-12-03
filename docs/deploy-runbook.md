@@ -128,3 +128,23 @@ sudo journalctl -u cloudflared-waha -f   # ver la URL impresa
   - `WAHA_RELAY_SECRET`: nuevo `openssl rand -hex 32` y actualizar en ambos lados.
   - `WAHA_URL`: si se usa quick tunnel, cambia al reiniciar; con túnel nombrado es fija.
 - **Principio de menor privilegio:** el túnel solo expone el puerto 3000 de WAHA; no hay SSH ni puertos extra abiertos en la VM.
+
+---
+
+## 9. Operación — Cambio de URL del quick tunnel
+
+Cuando la URL del quick tunnel cambia (reinicio de VM, caída del túnel, reconexión):
+
+1. En la VM, reconectar el túnel:
+   ```bash
+   cloudflared tunnel --url http://localhost:3000
+   ```
+2. Copiar la nueva URL `https://xxxxxxxx.trycloudflare.com` que imprime la salida.
+3. En Vercel, actualizar la variable de entorno `WAHA_URL` con la nueva URL (Project Settings → Environment Variables → Production + Preview).
+4. Redesplegar en Vercel (UI → Redeploy o CLI `vercel --prod`).
+5. Verificar el relay:
+   ```bash
+   node tools/relay-check.mjs status
+   ```
+
+> **Nota:** Para evitar rotaciones de URL, se recomienda usar un túnel nombrado con dominio propio en Cloudflare o ejecutar `cloudflared` como servicio systemd (ver sección **Persistencia del túnel — systemd**).

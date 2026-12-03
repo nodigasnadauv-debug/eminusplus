@@ -25,4 +25,21 @@ Ver **runbook**: `docs/deploy-runbook.md` (túnel Tailscale, variables de entorn
 
 ---
 
+## Formato de mensaje WAHA (nuevo)
+
+Ejemplo de notificación que reciben los usuarios:
+
+> **📘 Cálculo Diferencial**  
+> **📝 Tarea 3: Derivadas**  
+> **⏰ Vence: mañana**  
+> _Eminus Plus — notificación automática_
+
+Vista previa local del template:
+
+```bash
+node tools/template-preview.mjs
+```
+
+---
+
 > **Nota:** el campo Teléfono se usa tal cual (solo dígitos, sin +, 10 dígitos nacionales).

@@ -332,13 +332,21 @@ export default {
         for (const it of items) {
           if (!it.titulo || !it.curso || !it.vence) return new Response(JSON.stringify({ ok: false, error: 'item inválido (requiere titulo, curso, vence)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        // Construye mensaje con PLANTILLA FIJA (anti-rebranding)
-        let msg = '📚 Eminus Plus\n';
-        if (kind === 'digest') msg += `Tienes ${items.length} pendiente(s):\n`;
-        for (const it of items) {
-          msg += `• ${String(it.titulo).trim()} — ${String(it.curso).trim()} — vence ${String(it.vence).trim()}\n`;
+        // Construye mensaje con PLANTILLA FIJA (anti-rebranding) — formato profesional
+        const cleanField = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
+        let msg = '📚 *Eminus Plus*';
+        if (kind === 'digest') msg += ` — *${items.length} pendientes*`;
+        msg += '\n\n';
+        if (kind === 'digest') {
+          items.forEach((it, i) => {
+            msg += `*${i + 1}. ${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`;
+          });
+        } else {
+          for (const it of items) {
+            msg += `*${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`;
+          }
         }
-        msg += '\n— Mensaje automático de Eminus Plus';
+        msg += '_Mensaje automático de Eminus Plus_';
         // Envía por WAHA
         const wahaUrl = env.WAHA_URL;
         const wahaKey = env.WAHA_API_KEY;

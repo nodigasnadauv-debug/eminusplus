@@ -206,10 +206,68 @@ if (wahaKeyInternoIdx !== -1) {
   gap('WAHA_KEY_INTERNO no encontrado en dist/background.js (inesperado)');
 }
 
+// 7. worker.js contiene los strings de la plantilla nueva
+const newTemplateStrings = [
+  '📚 *Eminus Plus*',
+  '⏰ Vence:',
+  '📘 ',
+  '_Mensaje automático de Eminus Plus_',
+];
+for (const s of newTemplateStrings) {
+  if (worker.includes(s)) pass(`worker.js contiene string de plantilla nueva: "${s}"`);
+  else gap(`worker.js NO contiene string de plantilla nueva: "${s}" (T01 en vuelo)`);
+}
+
+// 8. worker.js NO usa el formato viejo en /api/wa/send
+const oldFormatPatterns = ['• {titulo}', '— {curso} — vence {vence}'];
+for (const p of oldFormatPatterns) {
+  if (!worker.includes(p)) pass(`worker.js no usa formato viejo: "${p}"`);
+  else flunk(`worker.js USA formato viejo: "${p}" en /api/wa/send`);
+}
+
+// Helper: extrae el cuerpo completo de un handler de ruta contando llaves desde su inicio
+function extractRouteHandler(code, routePath) {
+  const startRegex = new RegExp(`url\\.pathname\\s*===\\s*["']${routePath.replace('/', '\\/')}["']`);
+  const startMatch = code.match(startRegex);
+  if (!startMatch) return null;
+
+  const startIdx = startMatch.index;
+  const braceStart = code.indexOf('{', startIdx);
+  if (braceStart === -1) return null;
+
+  let depth = 0;
+  let i = braceStart;
+  for (; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) break;
+    }
+  }
+  if (depth !== 0) return null;
+
+  return code.slice(startIdx, i + 1);
+}
+
+// 9. worker.js responde 400 con 'sin items' cuando items está vacío
+const sendRouteCode = extractRouteHandler(worker, '/api/wa/send');
+if (sendRouteCode) {
+  const hasEmptyItemsCheck = /items\s*[!?=]\s*0|items\.length\s*===?\s*0|!items\.length/.test(sendRouteCode);
+  const has400SinItems = /400[\s\S]*?sin items|sin items[\s\S]*?400/.test(sendRouteCode);
+  if (hasEmptyItemsCheck && has400SinItems) {
+    pass('worker.js responde 400 "sin items" cuando items vacío en /api/wa/send');
+  } else {
+    gap('worker.js NO tiene check de items vacío + 400 "sin items" en /api/wa/send (T01 en vuelo)');
+  }
+} else {
+  gap('worker.js no tiene ruta /api/wa/send detectable (T01 en vuelo)');
+}
+
 console.log(`\n--- Resumen ---`);
 console.log(`OK: ${ok}  |  FAIL: ${fail}  |  GAPS: ${gaps.length}`);
 if (gaps.length) {
-  console.log(`Gaps (esperados si G01-G03 en vuelo):`);
+  console.log(`Gaps (esperados si G01-G03/T01 en vuelo):`);
   gaps.forEach(g => console.log(`  - ${g}`));
 }
 

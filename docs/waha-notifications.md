@@ -61,6 +61,42 @@ Dos modos, mutuamente excluyentes (el usuario elige uno en la UI):
    ```bash
    node tools/relay-check.mjs --phone 9511231163 --text hola
    ```
+3. **Formato nuevo del mensaje (plantilla "Eminus Plus"):**
+
+    **Evento (instantáneo):**
+    ```
+    📚 *Eminus Plus*
+
+    *Tarea: Introducción a la Programación*
+    📘 Programación I
+    ⏰ Vence: mañana
+
+    _Mensaje automático de Eminus Plus_
+    ```
+
+    **Digest (resumen diario):**
+    ```
+    📚 *Eminus Plus* — *3 pendientes*
+
+    *1. Tarea: Introducción a la Programación*
+    📘 Programación I
+    ⏰ Vence: mañana
+
+    *2. Ensayo de Ética*
+    📘 Ética
+    ⏰ Vence: vie 5 dic, 23:59
+
+    _Mensaje automático de Eminus Plus_
+    ```
+
+    - Cabecera con `📚 *Eminus Plus*` (digest añade ` — *N pendientes*`)
+    - Título en negrita con `*` (evento: una línea; digest: numerado `*1. ...*`)
+    - 📘 curso y ⏰ vence sin etiquetas en negrita
+    - Footer exacto: `_Mensaje automático de Eminus Plus_`
+4. **Vista previa sin enviar:**
+   ```bash
+   node tools/template-preview.mjs
+   ```
 
 ## Troubleshooting
 

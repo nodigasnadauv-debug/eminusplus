@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.1] - 2026-12-02
+
+### Changed
+- Formato profesional de las notificaciones WhatsApp: bloques con negrita, curso y fecha de vencimiento legible (hoy/mañana/fecha), footer en cursiva; vista previa local con tools/template-preview.mjs.
+- Los ítems ahora muestran fecha real de vencimiento en lugar de solo tiempo restante.
+
 ## [3.14.0] - 2026-12-02
 
 ### Added

@@ -12684,8 +12684,16 @@ function renderEpConfigSections(w){
         <div class="ep-cfg-row" id="ep-wa-sched-daily" style="margin-top:8px; display:none; gap:8px; flex-wrap:wrap; align-items:center;">
           <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Hora (HH:MM)</div>
           <input type="time" class="ep-config-input" data-wa-sched="time" style="padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; background:#fff; color:#0f172a; width:120px;">
-          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Días (0=dom..6=sáb, coma)</div>
-          <input type="text" class="ep-config-input" data-wa-sched="days" placeholder="1,2,3,4,5" style="flex:1; min-width:160px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Días</div>
+          <div data-wa-sched="days" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; flex:1; min-width:160px;">
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="0" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Dom</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="1" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Lun</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="2" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Mar</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="3" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Mié</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="4" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Jue</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="5" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Vie</label>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="6" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Sáb</label>
+          </div>
         </div>
       </div>
       <div class="ep-cfg-group">
@@ -12735,10 +12743,18 @@ function renderEpConfigSections(w){
       const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
       if (modeSel) modeSel.value = sched.mode || 'event';
       if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
-      ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
-        const field = inp.dataset.waSched;
-        if (sched[field] !== undefined) inp.value = sched[field];
-      });
+      // Time input
+      const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
+      if (timeInp && sched.time !== undefined) timeInp.value = sched.time;
+      // Days checkboxes
+      const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
+      if (daysContainer) {
+        const daysStr = sched.days || '';
+        const selected = daysStr ? daysStr.split(',').map(s => s.trim()).filter(s => s).map(Number) : [0,1,2,3,4,5,6];
+        daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.checked = selected.includes(Number(cb.value));
+        });
+      }
       // WhatsApp link status in wa-status line
       const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
       const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
@@ -12938,38 +12954,45 @@ function renderEpConfigSections(w){
         try{ navigator.vibrate?.(10); }catch{}
       });
     }
-    // Schedule inputs: time and days → save to cfg.waha.schedule
-    ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
-      inp.addEventListener('change', () => {
-        const field = inp.dataset.waSched;
+    // Schedule inputs: time → save to cfg.waha.schedule
+    const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
+    if (timeInp) {
+      timeInp.addEventListener('change', () => {
         const cur = loadEpConfig();
         if (!cur.waha) cur.waha = {};
         if (!cur.waha.schedule) cur.waha.schedule = {};
-        let val = inp.value.trim();
-        if (field === 'time') {
-          // Validate HH:MM
-          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
-            if (waStatusEl) { waStatusEl.textContent = 'Hora inválida (usa HH:MM 24h)'; waStatusEl.style.color = '#ef4444'; }
-            inp.focus();
-            return;
-          }
-        } else if (field === 'days') {
-          // Validate comma-separated 0-6
-          const parts = val.split(',').map(s => s.trim()).filter(s => s);
-          const nums = parts.map(Number);
-          if (parts.length && nums.some(n => !Number.isInteger(n) || n < 0 || n > 6)) {
-            if (waStatusEl) { waStatusEl.textContent = 'Días inválidos (0-6 separados por comas)'; waStatusEl.style.color = '#ef4444'; }
-            inp.focus();
-            return;
-          }
-          val = nums.join(',');
+        let val = timeInp.value.trim();
+        // Validate HH:MM
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
+          if (waStatusEl) { waStatusEl.textContent = 'Hora inválida (usa HH:MM 24h)'; waStatusEl.style.color = '#ef4444'; }
+          timeInp.focus();
+          return;
         }
-        cur.waha.schedule[field] = val;
+        cur.waha.schedule.time = val;
         saveEpConfig(cur);
         if (waStatusEl) { waStatusEl.textContent = 'Programación guardada'; waStatusEl.style.color = 'var(--ep-accent)'; }
         try{ navigator.vibrate?.(10); }catch{}
       });
-    });
+    }
+    // Schedule days: checkboxes → save as comma-separated 0-6 string
+    const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
+    if (daysContainer) {
+      daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const cur = loadEpConfig();
+          if (!cur.waha) cur.waha = {};
+          if (!cur.waha.schedule) cur.waha.schedule = {};
+          const selected = Array.from(daysContainer.querySelectorAll('input[type="checkbox"]:checked'))
+            .map(cb => Number(cb.value))
+            .sort((a,b) => a-b);
+          const val = selected.join(',');
+          cur.waha.schedule.days = val;
+          saveEpConfig(cur);
+          if (waStatusEl) { waStatusEl.textContent = 'Programación guardada'; waStatusEl.style.color = 'var(--ep-accent)'; }
+          try{ navigator.vibrate?.(10); }catch{}
+        });
+      });
+    }
     // WAHA toggles (nested keys)
     ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(btn=>{
       btn.addEventListener('click', ()=>{
@@ -13016,10 +13039,18 @@ function renderEpConfigSections(w){
     const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
     if (modeSel) modeSel.value = sched.mode || 'event';
     if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
-    ntfSec.querySelectorAll('[data-wa-sched]').forEach(inp => {
-      const field = inp.dataset.waSched;
-      if (sched[field] !== undefined) inp.value = sched[field];
-    });
+    // Time input
+    const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
+    if (timeInp && sched.time !== undefined) timeInp.value = sched.time;
+    // Days checkboxes
+    const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
+    if (daysContainer) {
+      const daysStr = sched.days || '';
+      const selected = daysStr ? daysStr.split(',').map(s => s.trim()).filter(s => s).map(Number) : [0,1,2,3,4,5,6];
+      daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.checked = selected.includes(Number(cb.value));
+      });
+    }
     // WhatsApp link status in wa-status line
     const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
     const hasSession = !!(cfg.waha && cfg.waha.session);
