@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.0] - 2026-12-02
+
+### Changed
+- Notificaciones WhatsApp: la sección se reduce a dos opciones ("Avisar tareas nuevas" y "Avisar recordatorios"), ambas desactivadas por omisión; registro de cuenta en un solo botón que alterna entre "Registrar cuenta" y "Quitar registro"; textos en lenguaje de usuario final (sin datos técnicos).
+
+### Added
+- Ruta para quitar el registro de cuenta desde la extensión (/api/wa/unregister).
+
 ## [3.15.0] - 2026-12-02
 
 ### Added

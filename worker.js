@@ -433,7 +433,7 @@ export default {
     if (url.pathname === "/api/wa/status" && req.method === "GET") {
       return new Response(JSON.stringify({ ok: true, service: 'eminus-wa-relay' }), { headers: { ...cors, "Content-Type": "application/json" } });
     }
-    // WA Relay — Account: guarda cuenta con schedule y reminders (origen = extensión, candado EXT_ID)
+    // WA Relay — Account: guarda cuenta con schedule, reminders y dos interruptores onNew/onDue (origen = extensión, candado EXT_ID)
     if (url.pathname === "/api/wa/account" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
@@ -444,6 +444,9 @@ export default {
         if (!eminusToken) return new Response(JSON.stringify({ ok: false, error: 'eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const schedule = body.schedule || {};
         const reminders = Array.isArray(body.reminders) ? body.reminders : [];
+        // Interruptores: onNew = avisar de nuevas actividades, onDue = avisar de recordatorios/digest
+        const onNew = Boolean(body.onNew);
+        const onDue = Boolean(body.onDue);
         if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
@@ -452,10 +455,29 @@ export default {
           eminusToken,
           schedule,
           reminders,
+          onNew,
+          onDue,
           updatedAt: Date.now()
         };
         await upSet(env, `wa:acct:${phone}`, account);
         await upSAdd(env, 'wa:accts', phone);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Unregister: elimina cuenta del set y del hash (origen = extensión, candado EXT_ID)
+    if (url.pathname === "/api/wa/unregister" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        await upDel(env, `wa:acct:${phone}`);
+        await upSRem(env, 'wa:accts', phone);
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
@@ -482,7 +504,7 @@ export default {
         for (const phone of phones) {
           const acct = await upGet(env, `wa:acct:${phone}`);
           if (!acct) continue;
-          const { eminusToken, schedule, reminders } = acct;
+          const { eminusToken, schedule, reminders, onNew = false, onDue = false } = acct;
           // Fetch cursos + actividades
           let courses = [];
           try {
@@ -528,7 +550,7 @@ export default {
               continue;
             }
           }
-          // Detectar NUEVAS: estadoEntrega vacío y fechaTermino futura
+          // Detectar NUEVAS: estadoEntrega vacío y fechaTermino futura (solo si onNew === true)
           const seen = await upSMembers(env, `wa:seen:${phone}`);
           const seenSet = new Set(seen);
           const newActivities = [];
@@ -548,62 +570,64 @@ export default {
           if (newActivities.length) {
             await upSAdd(env, `wa:seen:${phone}`, ...newActivities.map(a => a.key));
           }
-          // Evaluar RECORDATORIOS
-          for (const rem of reminders) {
-            const { idActividad, thresholdHours = 24, mode = 'due' } = rem;
-            if (mode === 'due') {
-              // due: vence dentro de thresholdHours y no notificado
-              for (const act of allActivities) {
-                if (act.idActividad !== idActividad && act.id !== idActividad) continue;
-                const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
-                if (!fechaTermino) continue;
-                const dueMs = Date.parse(fechaTermino);
-                if (isNaN(dueMs) || dueMs <= now) continue;
-                const diffHours = (dueMs - now) / 3600000;
-                if (diffHours <= thresholdHours && diffHours > 0) {
-                  const firedKey = `wa:remfired:${phone}:${idActividad}:${thresholdHours}`;
-                  const alreadyFired = await upGet(env, firedKey);
-                  if (!alreadyFired) {
-                    await upSet(env, firedKey, { firedAt: now });
-                    const vence = formatVence(fechaTermino, mexicoTZ);
-                    queue.push({ phone, kind: 'due', items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
+          // Evaluar RECORDATORIOS (solo si onDue === true)
+          if (onDue) {
+            for (const rem of reminders) {
+              const { idActividad, thresholdHours = 24, mode = 'due' } = rem;
+              if (mode === 'due') {
+                // due: vence dentro de thresholdHours y no notificado
+                for (const act of allActivities) {
+                  if (act.idActividad !== idActividad && act.id !== idActividad) continue;
+                  const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
+                  if (!fechaTermino) continue;
+                  const dueMs = Date.parse(fechaTermino);
+                  if (isNaN(dueMs) || dueMs <= now) continue;
+                  const diffHours = (dueMs - now) / 3600000;
+                  if (diffHours <= thresholdHours && diffHours > 0) {
+                    const firedKey = `wa:remfired:${phone}:${idActividad}:${thresholdHours}`;
+                    const alreadyFired = await upGet(env, firedKey);
+                    if (!alreadyFired) {
+                      await upSet(env, firedKey, { firedAt: now });
+                      const vence = formatVence(fechaTermino, mexicoTZ);
+                      queue.push({ phone, kind: 'due', items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
+                    }
                   }
                 }
-              }
-            } else if (mode === 'daily') {
-              // daily: hora local México dentro de ventana y no notificado hoy
-              const nowMX = new Date(now);
-              const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
-              const [hh, mm] = mxTime.split(':').map(Number);
-              const currentMinutes = hh * 60 + mm;
-              const scheduleTime = schedule.time || '09:00';
-              const [sh, sm] = scheduleTime.split(':').map(Number);
-              const scheduleMinutes = sh * 60 + sm;
-              const windowStart = scheduleMinutes - 30;
-              const windowEnd = scheduleMinutes + 30;
-              if (currentMinutes >= windowStart && currentMinutes <= windowEnd) {
-                const todayKey = `wa:remfired:${phone}:daily:${nowMX.toISOString().slice(0,10)}`;
-                const alreadyFired = await upGet(env, todayKey);
-                if (!alreadyFired) {
-                  const pending = allActivities.filter(a => {
-                    const estadoEntrega = a.estadoEntrega || a.status || '';
-                    return (!estadoEntrega || estadoEntrega === 'Pendiente' || estadoEntrega === 'pendiente');
-                  });
-                  if (pending.length) {
-                    await upSet(env, todayKey, { firedAt: now });
-                    const items = pending.map(a => ({
-                      titulo: a.titulo || a.nombre || 'Actividad',
-                      curso: a.curso,
-                      vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
-                    }));
-                    queue.push({ phone, kind: 'digest', items });
+              } else if (mode === 'daily') {
+                // daily: hora local México dentro de ventana y no notificado hoy
+                const nowMX = new Date(now);
+                const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
+                const [hh, mm] = mxTime.split(':').map(Number);
+                const currentMinutes = hh * 60 + mm;
+                const scheduleTime = schedule.time || '09:00';
+                const [sh, sm] = scheduleTime.split(':').map(Number);
+                const scheduleMinutes = sh * 60 + sm;
+                const windowStart = scheduleMinutes - 30;
+                const windowEnd = scheduleMinutes + 30;
+                if (currentMinutes >= windowStart && currentMinutes <= windowEnd) {
+                  const todayKey = `wa:remfired:${phone}:daily:${nowMX.toISOString().slice(0,10)}`;
+                  const alreadyFired = await upGet(env, todayKey);
+                  if (!alreadyFired) {
+                    const pending = allActivities.filter(a => {
+                      const estadoEntrega = a.estadoEntrega || a.status || '';
+                      return (!estadoEntrega || estadoEntrega === 'Pendiente' || estadoEntrega === 'pendiente');
+                    });
+                    if (pending.length) {
+                      await upSet(env, todayKey, { firedAt: now });
+                      const items = pending.map(a => ({
+                        titulo: a.titulo || a.nombre || 'Actividad',
+                        curso: a.curso,
+                        vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
+                      }));
+                      queue.push({ phone, kind: 'digest', items });
+                    }
                   }
                 }
               }
             }
           }
-          // Eventos: actividades nuevas
-          if (newActivities.length) {
+          // Eventos: actividades nuevas (solo si onNew === true)
+          if (onNew && newActivities.length) {
             const items = newActivities.map(a => ({
               titulo: a.titulo || a.nombre || 'Actividad',
               curso: a.curso,

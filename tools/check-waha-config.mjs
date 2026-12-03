@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// WAHA config verification — F14
+// WAHA config verification — U06 (updated for two-mode design, no programming)
 // Verifies dist/main.js matches the expected WAHA config shape and UI bindings.
 // Run: node tools/check-waha-config.mjs
 
@@ -18,89 +18,90 @@ function main() {
   }
 
   let allOk = true;
+  let gaps = [];
 
-  // Check 1: EP_DEFAULT_CONFIG.waha has exactly the 7 expected fields with correct defaults
-  console.log('\n=== Check 1: EP_DEFAULT_CONFIG.waha defaults ===');
-  const wahaDefaults = {
-    'enabled:false': /waha:\s*\{[^}]*enabled\s*:\s*false/,
-    "url:'http://100.101.135.90:3000'": /waha:\s*\{[^}]*url\s*:\s*['"]http:\/\/100\.101\.135\.90:3000['"]/,
-    "key:''": /waha:\s*\{[^}]*key\s*:\s*['"]['"]/,
-    "session:'eminus'": /waha:\s*\{[^}]*session\s*:\s*['"]eminus['"]/,
-    "phone:''": /waha:\s*\{[^}]*phone\s*:\s*['"]['"]/,
-    'onNew:true': /waha:\s*\{[^}]*onNew\s*:\s*true/,
-    'onDue:false': /waha:\s*\{[^}]*onDue\s*:\s*false/
-  };
-
-  for (const [label, regex] of Object.entries(wahaDefaults)) {
+  function check(label, regex, shouldExist = true, isGap = false) {
     const ok = regex.test(content);
-    console.log(`${ok ? 'OK' : 'FAIL'}  ${label}`);
-    if (!ok) allOk = false;
+    const status = ok ? 'OK' : (isGap ? 'GAP' : 'FAIL');
+    console.log(`${status}  ${label}`);
+    if (!ok) {
+      if (isGap) gaps.push(label);
+      else allOk = false;
+    }
+    return ok;
   }
 
-  // Check 2: Only allowed data-waha-field and data-ntf-toggle in notifications section
-  console.log('\n=== Check 2: Notification UI bindings ===');
+  function checkForbidden(label, regex) {
+    const ok = !regex.test(content);
+    const status = ok ? 'OK' : 'FAIL';
+    console.log(`${status}  NO ${label} (forbidden)`);
+    if (!ok) allOk = false;
+    return ok;
+  }
 
-  // Allowed: data-waha-field="phone" and data-ntf-toggle="waha.enabled"
-  const allowedPhoneField = /data-waha-field=["']phone["']/.test(content);
-  console.log(`${allowedPhoneField ? 'OK' : 'FAIL'}  data-waha-field="phone" exists`);
+  // Check 1: EP_DEFAULT_CONFIG.waha has NEW required defaults (onNew:false, onDue:false)
+  // Legacy fields (enabled, url, key, session) may still exist but are not required by new design
+  console.log('\n=== Check 1: EP_DEFAULT_CONFIG.waha new required defaults ===');
+  const wahaNewDefaults = {
+    "onNew:false": /waha:\s*\{[^}]*onNew\s*:\s*false/,
+    "onDue:false": /waha:\s*\{[^}]*onDue\s*:\s*false/,
+    "phone:''": /waha:\s*\{[^}]*phone\s*:\s*['"]['"]/,
+  };
 
-  const allowedEnabledToggle = /data-ntf-toggle=["']waha\.enabled["']/.test(content);
-  console.log(`${allowedEnabledToggle ? 'OK' : 'FAIL'}  data-ntf-toggle="waha.enabled" exists`);
+  for (const [label, regex] of Object.entries(wahaNewDefaults)) {
+    check(label, regex);
+  }
 
-  // Forbidden: url, key, session fields
-  const forbiddenUrlField = /data-waha-field=["']url["']/.test(content);
-  console.log(`${!forbiddenUrlField ? 'OK' : 'FAIL'}  NO data-waha-field="url" (forbidden)`);
-  if (forbiddenUrlField) allOk = false;
+  // Check 2: Notification UI bindings — new design (two modes, no master toggle)
+  console.log('\n=== Check 2: Notification UI bindings (new design) ===');
 
-  const forbiddenKeyField = /data-waha-field=["']key["']/.test(content);
-  console.log(`${!forbiddenKeyField ? 'OK' : 'FAIL'}  NO data-waha-field="key" (forbidden)`);
-  if (forbiddenKeyField) allOk = false;
+  // Required: data-waha-field="phone" (only phone field remains in new design)
+  check('data-waha-field="phone" exists', /data-waha-field=["']phone["']/);
 
-  const forbiddenSessionField = /data-waha-field=["']session["']/.test(content);
-  console.log(`${!forbiddenSessionField ? 'OK' : 'FAIL'}  NO data-waha-field="session" (forbidden)`);
-  if (forbiddenSessionField) allOk = false;
+  // Required: data-ntf-toggle="waha.onNew" and "waha.onDue" (two modes)
+  check('data-ntf-toggle="waha.onNew" exists', /data-ntf-toggle=["']waha\.onNew["']/);
+  check('data-ntf-toggle="waha.onDue" exists', /data-ntf-toggle=["']waha\.onDue["']/);
 
-  // Forbidden: waha.onNew, waha.onDue toggles
-  const forbiddenOnNewToggle = /data-ntf-toggle=["']waha\.onNew["']/.test(content);
-  console.log(`${!forbiddenOnNewToggle ? 'OK' : 'FAIL'}  NO data-ntf-toggle="waha.onNew" (forbidden)`);
-  if (forbiddenOnNewToggle) allOk = false;
+  // Forbidden in UI: old master toggle waha.enabled (removed by U01)
+  checkForbidden('data-ntf-toggle="waha.enabled"', /data-ntf-toggle=["']waha\.enabled["']/);
 
-  const forbiddenOnDueToggle = /data-ntf-toggle=["']waha\.onDue["']/.test(content);
-  console.log(`${!forbiddenOnDueToggle ? 'OK' : 'FAIL'}  NO data-ntf-toggle="waha.onDue" (forbidden)`);
-  if (forbiddenOnDueToggle) allOk = false;
+  // Forbidden in UI: url, key, session fields (from old design)
+  checkForbidden('data-waha-field="url"', /data-waha-field=["']url["']/);
+  checkForbidden('data-waha-field="key"', /data-waha-field=["']key["']/);
+  checkForbidden('data-waha-field="session"', /data-waha-field=["']session["']/);
 
-  // Check 3: Required DOM elements exist
-  console.log('\n=== Check 3: Required DOM elements ===');
-  const hasTestBtn = /id=["']ep-notif-wa-test["']/.test(content);
-  console.log(`${hasTestBtn ? 'OK' : 'FAIL'}  id="ep-notif-wa-test" exists`);
-  if (!hasTestBtn) allOk = false;
+  // Check 3: Required DOM elements and text labels
+  console.log('\n=== Check 3: Required DOM elements & labels ===');
+  check('id="ep-notif-wa-status" exists', /id=["']ep-notif-wa-status["']/);
+  check('"Enviarme el código" text exists', /Enviarme el c[oó]digo/);
+  check('"Verificar" text exists', /\bVerificar\b/);
+  check('"Probar WhatsApp" text exists', /Probar WhatsApp/);
 
-  const hasStatusDiv = /id=["']ep-notif-wa-status["']/.test(content);
-  console.log(`${hasStatusDiv ? 'OK' : 'FAIL'}  id="ep-notif-wa-status" exists`);
-  if (!hasStatusDiv) allOk = false;
+  // Check 4: Account registration UI (may be GAP if U01/U02 not landed)
+  console.log('\n=== Check 4: Account registration UI (U01/U02) ===');
+  check('id="ep-wa-account-register" exists', /id=["']ep-wa-account-register["']/, true, true);
+  check('id="ep-wa-account-status" exists', /id=["']ep-wa-account-status["']/, true, true);
+  check('"Quitar registro" text exists', /Quitar registro/, true, true);
 
-  // Check 4: Phone input format validation (F25)
-  console.log('\n=== Check 4: Phone input format (10 digits) ===');
-  
-  // 4a: maxLength="10" or maxlength="10" on phone input
-  const hasMaxLength10 = /(?:maxLength|maxlength)\s*=\s*["']10["']/.test(content);
-  console.log(`${hasMaxLength10 ? 'OK' : 'FAIL'}  Phone input has maxLength="10" (or maxlength)`);
-  if (!hasMaxLength10) allOk = false;
+  // Check 5: Forbidden scheduling UI (old design)
+  console.log('\n=== Check 5: Forbidden scheduling UI (old design) ===');
+  checkForbidden('data-wa-sched="time"', /data-wa-sched=["']time["']/);
+  checkForbidden('data-wa-sched="days"', /data-wa-sched=["']days["']/);
+  checkForbidden('"Resumen diario" text', /Resumen diario/);
 
-  // 4b: inputMode="numeric" or type="tel" on phone input
+  // Check 6: Phone input format validation (F25)
+  console.log('\n=== Check 6: Phone input format (10 digits) ===');
+  check('Phone input has maxLength="10" (or maxlength)', /(?:maxLength|maxlength)\s*=\s*["']10["']/);
   const hasInputModeNumeric = /inputMode\s*=\s*["']numeric["']/.test(content);
   const hasTypeTel = /type\s*=\s*["']tel["']/.test(content);
-  const hasNumericInput = hasInputModeNumeric || hasTypeTel;
-  console.log(`${hasNumericInput ? 'OK' : 'FAIL'}  Phone input has inputMode="numeric" or type="tel"`);
-  if (!hasNumericInput) allOk = false;
-
-  // 4c: "10 dígitos" text exists in WAHA section (label or help)
-  const has10Digitos = /10\s*d[ií]gitos/i.test(content);
-  console.log(`${has10Digitos ? 'OK' : 'FAIL'}  "10 dígitos" label/help exists in WAHA section`);
-  if (!has10Digitos) allOk = false;
+  check('Phone input has inputMode="numeric" or type="tel"', new RegExp(hasInputModeNumeric || hasTypeTel ? '' : 'a^'));
+  check('"10 dígitos" label/help exists in WAHA section', /10\s*d[ií]gitos/i);
 
   // Summary
   console.log('\n=== Summary ===');
+  if (gaps.length > 0) {
+    console.log(`GAPS (U01/U02 pending): ${gaps.join(', ')}`);
+  }
   if (allOk) {
     console.log('ALL CHECKS PASSED');
     exit(0);

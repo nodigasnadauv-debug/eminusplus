@@ -1,17 +1,13 @@
-# Notificaciones por WhatsApp (WAHA) — arquitectura con relay
+# Notificaciones por WhatsApp — arquitectura con relay
 
 ## Flujo para el usuario final
 
-1. Abrir ajustes de la extensión → sección Notificaciones WhatsApp.
-2. Ingresar **Teléfono** (10 dígitos nacionales, sin lada; la lada 52 se agrega automáticamente).
-3. Pulsar **"Enviar código"**: llega un código de 6 dígitos por WhatsApp.
-4. Ingresar el código en la extensión → **Vinculado**.
+1. **Escribir teléfono** (10 dígitos, sin lada).
+2. **"Enviarme el código"**: llega un código de 6 dígitos por WhatsApp.
+3. **"Verificar"** → elegir **"Avisar tareas nuevas"** y/o **"Avisar recordatorios"** (ambos apagados por omisión).
+4. **"Registrar cuenta"** (o **"Quitar registro"**).
 
-**Modos de aviso** (configurables):
-- **Instantáneo**: cada evento dispara su notificación.
-- **Resumen diario**: un solo mensaje a la hora y días configurados.
-
-> La **API key ya no vive en la extensión**; reside en el servidor relay (Cloudflare Worker / Vercel). El usuario final solo vincula su WhatsApp con el código.
+> La extensión funciona con la PC apagada. Referencia para el operador: `docs/deploy-runbook.md`.
 
 ## Acceso al panel/QR (solo operador)
 

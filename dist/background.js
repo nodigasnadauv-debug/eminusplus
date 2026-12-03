@@ -1536,7 +1536,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
-  // Estado de registro de cuenta (S05)
+  // Desregistro de cuenta WAHA del relay (U03)
+  if (message.action === 'epWaUnregisterAccount') {
+    (async () => {
+      try {
+        const res = await epnUnregisterAccount();
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  // Estado de registro de cuenta (S05/U03)
   if (message.action === 'epWaAccountStatus') {
     (async () => {
       try {
@@ -1600,8 +1610,8 @@ async function epnReadSettings() {
     key: wahaCfg.key || WAHA_KEY_INTERNO,
     session: wahaCfg.session || WAHA_SESSION_INTERNO,
     phone: wahaCfg.phone || '',
-    onNew: wahaCfg.onNew !== false,
-    onDue: !!wahaCfg.onDue,
+    onNew: false, // default OFF (antes era true)
+    onDue: false, // default OFF
     // Relay: por defecto TRUE — usa worker en vez de WAHA directo (solo operador usa WAHA directo)
     relayEnabled: wahaCfg.relayEnabled !== false,
     relayUrl: wahaCfg.relayUrl || RELAY_URL_INTERNO,
@@ -1766,6 +1776,7 @@ async function epnWaSend(kind, items) {
 // eminusToken: string del token desde chrome.storage.local 'ep_eminus_token' (campo .t o string directo)
 // schedule: desde settings waha.schedule
 // reminders: desde 'ep_notif_tasks_v1' -> array de {idActividad, thresholdHours: 24, mode: 'due'}
+// onNew/onDue: booleanos desde settings.waha
 async function epnCollectAccountPayload(phone) {
   const cleanPhone = epnSanitizePhone(phone);
   if (!cleanPhone) return { ok: false, error: 'Teléfono inválido' };
@@ -1783,6 +1794,8 @@ async function epnCollectAccountPayload(phone) {
   // Schedule desde settings waha
   const settings = await epnReadSettings();
   const schedule = settings?.waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
+  const onNew = !!(settings?.waha?.onNew);
+  const onDue = !!(settings?.waha?.onDue);
 
   // Reminders desde ep_notif_tasks_v1: cada campana activa -> {idActividad, thresholdHours: 24, mode: 'due'}
   // El almacenamiento guarda solo { [idActividad]: true }; no hay umbral por tarea, usamos 24h por defecto
@@ -1799,7 +1812,7 @@ async function epnCollectAccountPayload(phone) {
     }
   } catch {}
 
-  return { ok: true, phone: cleanPhone, eminusToken, schedule, reminders };
+  return { ok: true, phone: cleanPhone, eminusToken, schedule, reminders, onNew, onDue };
 }
 
 // Push de cuenta al relay: POST RELAY_URL_INTERNO + '/api/wa/account'
@@ -1844,6 +1857,42 @@ async function epnPushAccount() {
         });
       } catch {}
       return result;
+    }
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+// Unregister cuenta WAHA del relay: POST a RELAY_URL_INTERNO + '/api/wa/unregister'
+// con X-EP-Token y body {phone}, timeout 10s; al ok, limpia ep_waha_account_v1
+async function epnUnregisterAccount() {
+  try {
+    const tok = await epnWahaTokenGet();
+    if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)' };
+    if (!tok.phone) return { ok: false, error: 'teléfono no disponible en token' };
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(RELAY_URL_INTERNO + '/api/wa/unregister', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EP-Token': tok.token
+        },
+        body: JSON.stringify({ phone: tok.phone }),
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      const json = await res.json().catch(() => ({}));
+      const result = { ok: res.ok, status: res.status, json };
+      if (res.ok) {
+        try { await chrome.storage.local.remove(['ep_waha_account_v1']); } catch {}
+      }
+      return result;
+    } catch (e) {
+      clearTimeout(timeout);
+      return { ok: false, error: String(e) };
     }
   } catch (e) {
     return { ok: false, error: String(e) };

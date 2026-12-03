@@ -11,6 +11,9 @@ const checks = [
     '/api/wa/cycle',
     '/api/wa/cycle-done',
     '/api/wa/state',
+    '/api/wa/unregister',
+    'onNew',
+    'onDue',
     'X-VM-Key',
     'WM_VM_SECRET',
     'UPSTASH_REDIS_REST_URL',
@@ -35,17 +38,27 @@ const checks = [
   // dist/background.js
   { file: 'dist/background.js', patterns: [
     'epWaRegisterAccount',
-    '/api/wa/account'
+    'epWaUnregisterAccount',
+    '/api/wa/account',
+    'onNew: false'
   ]},
 
   // dist/main.js — OR condition: either "Revisión del servidor" OR "Registrar cuenta"
   { file: 'dist/main.js', patterns: [
     'Revisión del servidor',
-    'Registrar cuenta'
+    'Registrar cuenta',
+    'Quitar registro'
   ], orMode: true },
 
   // docs/vm-scheduler.md (existence only)
-  { file: 'docs/vm-scheduler.md', patterns: [] }
+  { file: 'docs/vm-scheduler.md', patterns: [] },
+
+  // tools/check-waha-config.mjs — U06 strings (checker de UI; no incluye rutas de API)
+  { file: 'tools/check-waha-config.mjs', patterns: [
+    'Quitar registro',
+    'onNew"',
+    'onDue"'
+  ]}
 ];
 
 function checkFile(filepath, patterns, options = {}) {

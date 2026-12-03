@@ -808,7 +808,7 @@ function getBrandDefaultHex(){
     return null;
   }catch{ return null; }
 }
-const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } }, waha:{ enabled:false, url:'http://100.101.135.90:3000', key:'', session:'eminus', phone:'', onNew:true, onDue:false } };
+const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } }, waha:{ enabled:false, url:'http://100.101.135.90:3000', key:'', session:'eminus', phone:'', onNew:false, onDue:false } };
 const EP_URGENCY_LEVELS = ['urgent', 'warning', 'safe'];
 const EP_URGENCY_META = {
   urgent: { name:'Urgente', desc:'Vencido · hoy · foros nuevos' },
@@ -12653,54 +12653,35 @@ function renderEpConfigSections(w){
       </div>
       <div class="ep-cfg-group">
         <p class="ep-cfg-label">Notificaciones WhatsApp</p>
-        <div class="ep-cfg-desc" style="margin-bottom:8px; font-size:11px; color:#64748b;">La lada 52 y el 1 se agregan automáticamente. Solo escribe 10 dígitos.</div>
-        <div class="ep-cfg-row">
-          <div>
-            <div style="font-size:13px; font-weight:600; color:#0f172a;" class="ep-cfg-title-dark">Activar</div>
-            <div class="ep-cfg-desc">Habilita el envío de avisos por WhatsApp mediante WAHA.</div>
-          </div>
-          <button class="ep-toggle ${cfg.waha?.enabled?'on':''}" data-ntf-toggle="waha.enabled" aria-label="Activar notificaciones WhatsApp"></button>
-        </div>
-        <div class="ep-cfg-row" style="margin-top:8px;">
+        <div class="ep-cfg-desc" style="margin-bottom:8px; font-size:11px; color:#64748b;">Escribe tu número y elige qué quieres recibir.</div>
+        <div class="ep-cfg-row" style="margin-top:4px;">
           <div style="flex:1; min-width:0;">
             <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Teléfono (10 dígitos, sin lada)</div>
             <input type="tel" class="ep-config-input" data-waha-field="phone" value="${cfg.waha?.phone||''}" placeholder="2283119258" spellcheck="false" maxlength="10" inputmode="numeric" style="width:100%; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a;">
           </div>
         </div>
+        <div class="ep-cfg-row" style="margin-top:8px;">
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Avisar tareas nuevas</div>
+            <button class="ep-toggle ${cfg.waha?.onNew?'on':''}" data-ntf-toggle="waha.onNew" aria-label="Avisar tareas nuevas"></button>
+          </div>
+        </div>
+        <div class="ep-cfg-row" style="margin-top:4px;">
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Avisar recordatorios</div>
+            <button class="ep-toggle ${cfg.waha?.onDue?'on':''}" data-ntf-toggle="waha.onDue" aria-label="Avisar recordatorios"></button>
+          </div>
+        </div>
         <!-- Vinculación OTP -->
         <div class="ep-cfg-row" style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button class="ep-config-btn" id="ep-wa-enroll" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviar código</button>
+          <button class="ep-config-btn" id="ep-wa-enroll" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviarme el código</button>
           <input type="text" class="ep-config-input" id="ep-wa-otp" placeholder="Código de 6 dígitos" maxlength="6" inputmode="numeric" style="width:140px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a; display:none;">
           <button class="ep-config-btn" id="ep-wa-verify" style="width:auto; padding:0 12px; height:30px; font-size:11px; display:none;">Verificar</button>
         </div>
-        <!-- Programación de envíos -->
-        <div class="ep-cfg-row" style="margin-top:10px;">
-          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Modo de envío</div>
-          <select id="ep-wa-sched-mode" data-wa-sched="mode" style="padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; background:#fff; color:#0f172a; min-width:180px;">
-            <option value="event">Instantáneo (con cada aviso)</option>
-            <option value="daily">Resumen diario</option>
-          </select>
-        </div>
-        <div class="ep-cfg-row" id="ep-wa-sched-daily" style="margin-top:8px; display:none; gap:8px; flex-wrap:wrap; align-items:center;">
-          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Hora (HH:MM)</div>
-          <input type="time" class="ep-config-input" data-wa-sched="time" style="padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; background:#fff; color:#0f172a; width:120px;">
-          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Días</div>
-          <div data-wa-sched="days" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; flex:1; min-width:160px;">
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="0" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Dom</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="1" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Lun</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="2" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Mar</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="3" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Mié</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="4" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Jue</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="5" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Vie</label>
-            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; padding:4px 8px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#0f172a; user-select:none;"><input type="checkbox" value="6" style="width:14px; height:14px; accent-color:var(--ep-accent);"> Sáb</label>
-          </div>
-        </div>
-        <!-- Revisión desde el servidor -->
+        <!-- Revisión automática (IDs para U02) -->
         <div class="ep-cfg-row" style="margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0;">
-          <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:6px;">Revisión desde el servidor</div>
-          <div id="ep-wa-account-status" style="font-size:12px; color:#64748b; margin-bottom:8px;">Cuenta no registrada para revisión automática</div>
+          <div id="ep-wa-account-status" style="font-size:12px; color:#64748b; margin-bottom:8px;"></div>
           <button class="ep-config-btn" id="ep-wa-account-register" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Registrar cuenta</button>
-          <div class="ep-cfg-desc" style="margin-top:6px; font-size:11px; color:#64748b;">Con la PC apagada, el servidor revisa y envía igual.</div>
         </div>
       </div>
       <div class="ep-cfg-group">
@@ -12744,24 +12725,6 @@ function renderEpConfigSections(w){
         const field = inp.dataset.wahaField;
         if (c2.waha && c2.waha[field] !== undefined) inp.value = c2.waha[field];
       });
-      // Schedule fields (data-wa-sched)
-      const sched = c2.waha?.schedule || {};
-      const modeSel = ntfSec.querySelector('#ep-wa-sched-mode');
-      const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
-      if (modeSel) modeSel.value = sched.mode || 'event';
-      if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
-      // Time input
-      const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
-      if (timeInp && sched.time !== undefined) timeInp.value = sched.time;
-      // Days checkboxes
-      const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
-      if (daysContainer) {
-        const daysStr = sched.days || '';
-        const selected = daysStr ? daysStr.split(',').map(s => s.trim()).filter(s => s).map(Number) : [0,1,2,3,4,5,6];
-        daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-          cb.checked = selected.includes(Number(cb.value));
-        });
-      }
       // WhatsApp link status in wa-status line
       const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
       const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
@@ -12780,8 +12743,9 @@ function renderEpConfigSections(w){
           waStatusEl.style.color = '#94a3b8';
         }
       }
-      // Revisión desde el servidor — consultar estado
+      // Revisión automática — consultar estado y pintar botón
       const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+      const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
       if (accountStatusEl) {
         accountStatusEl.textContent = 'Consultando estado...';
         accountStatusEl.style.color = '#64748b';
@@ -12789,21 +12753,26 @@ function renderEpConfigSections(w){
           chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
             void chrome.runtime.lastError;
             const statusEl = ntfSec.querySelector('#ep-wa-account-status');
+            const btnEl = ntfSec.querySelector('#ep-wa-account-register');
             if (!statusEl) return;
             if (resp && resp.ok) {
               if (resp.registered) {
-                statusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
+                statusEl.textContent = 'Cuenta registrada';
                 statusEl.style.color = 'var(--ep-accent)';
+                if (btnEl) btnEl.textContent = 'Quitar registro';
               } else {
-                statusEl.textContent = 'Cuenta no registrada para revisión automática';
+                statusEl.textContent = 'Sin registrar';
                 statusEl.style.color = '#64748b';
+                if (btnEl) btnEl.textContent = 'Registrar cuenta';
               }
             } else if (resp && resp.error === 'no_session') {
-              statusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+              statusEl.textContent = 'Primero entra a eminus.uv.mx';
               statusEl.style.color = '#ef4444';
+              if (btnEl) btnEl.textContent = 'Registrar cuenta';
             } else {
-              statusEl.textContent = 'Cuenta no registrada para revisión automática';
+              statusEl.textContent = 'Sin registrar';
               statusEl.style.color = '#64748b';
+              if (btnEl) btnEl.textContent = 'Registrar cuenta';
             }
           });
         } catch {}
@@ -12974,91 +12943,48 @@ function renderEpConfigSections(w){
         } catch {}
       });
     }
-    // Revisión desde el servidor — botón "Registrar cuenta" → epWaRegisterAccount
+    // Revisión automática — botón alterna registrar/quitar
     const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
     const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
     if (registerBtn && accountStatusEl) {
       registerBtn.addEventListener('click', () => {
+        const isRegistered = registerBtn.textContent === 'Quitar registro';
+        const action = isRegistered ? 'epWaUnregisterAccount' : 'epWaRegisterAccount';
+        const pendingText = isRegistered ? 'Quitando...' : 'Registrando...';
         registerBtn.disabled = true;
-        registerBtn.textContent = 'Registrando...';
+        registerBtn.textContent = pendingText;
         try {
-          chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+          chrome.runtime.sendMessage({ action }, (resp) => {
             void chrome.runtime.lastError;
             registerBtn.disabled = false;
-            registerBtn.textContent = 'Registrar cuenta';
             if (resp && resp.ok) {
-              accountStatusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
-              accountStatusEl.style.color = 'var(--ep-accent)';
+              if (isRegistered) {
+                accountStatusEl.textContent = 'Sin registrar';
+                accountStatusEl.style.color = '#64748b';
+                registerBtn.textContent = 'Registrar cuenta';
+              } else {
+                accountStatusEl.textContent = 'Cuenta registrada';
+                accountStatusEl.style.color = 'var(--ep-accent)';
+                registerBtn.textContent = 'Quitar registro';
+              }
             } else if (resp && resp.error === 'no_session') {
-              accountStatusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+              accountStatusEl.textContent = 'Primero entra a eminus.uv.mx';
               accountStatusEl.style.color = '#ef4444';
+              registerBtn.textContent = 'Registrar cuenta';
             } else {
-              accountStatusEl.textContent = 'Error: ' + (resp?.error || 'no se pudo registrar');
+              accountStatusEl.textContent = 'No se pudo: ' + (resp?.error || 'intenta de nuevo');
               accountStatusEl.style.color = '#ef4444';
+              registerBtn.textContent = isRegistered ? 'Quitar registro' : 'Registrar cuenta';
             }
             try{ navigator.vibrate?.(10); }catch{}
           });
         } catch {}
       });
     }
-    // Schedule mode select: show/hide daily inputs
-    const modeSelect = ntfSec.querySelector('#ep-wa-sched-mode');
-    const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
-    if (modeSelect && dailyRow) {
-      modeSelect.addEventListener('change', () => {
-        dailyRow.style.display = modeSelect.value === 'daily' ? 'flex' : 'none';
-        // Save mode immediately
-        const cur = loadEpConfig();
-        if (!cur.waha) cur.waha = {};
-        if (!cur.waha.schedule) cur.waha.schedule = {};
-        cur.waha.schedule.mode = modeSelect.value;
-        saveEpConfig(cur);
-        try{ navigator.vibrate?.(10); }catch{}
-      });
-    }
-    // Schedule inputs: time → save to cfg.waha.schedule
-    const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
-    if (timeInp) {
-      timeInp.addEventListener('change', () => {
-        const cur = loadEpConfig();
-        if (!cur.waha) cur.waha = {};
-        if (!cur.waha.schedule) cur.waha.schedule = {};
-        let val = timeInp.value.trim();
-        // Validate HH:MM
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
-          if (waStatusEl) { waStatusEl.textContent = 'Hora inválida (usa HH:MM 24h)'; waStatusEl.style.color = '#ef4444'; }
-          timeInp.focus();
-          return;
-        }
-        cur.waha.schedule.time = val;
-        saveEpConfig(cur);
-        if (waStatusEl) { waStatusEl.textContent = 'Programación guardada'; waStatusEl.style.color = 'var(--ep-accent)'; }
-        try{ navigator.vibrate?.(10); }catch{}
-      });
-    }
-    // Schedule days: checkboxes → save as comma-separated 0-6 string
-    const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
-    if (daysContainer) {
-      daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-        cb.addEventListener('change', () => {
-          const cur = loadEpConfig();
-          if (!cur.waha) cur.waha = {};
-          if (!cur.waha.schedule) cur.waha.schedule = {};
-          const selected = Array.from(daysContainer.querySelectorAll('input[type="checkbox"]:checked'))
-            .map(cb => Number(cb.value))
-            .sort((a,b) => a-b);
-          const val = selected.join(',');
-          cur.waha.schedule.days = val;
-          saveEpConfig(cur);
-          if (waStatusEl) { waStatusEl.textContent = 'Programación guardada'; waStatusEl.style.color = 'var(--ep-accent)'; }
-          try{ navigator.vibrate?.(10); }catch{}
-        });
-      });
-    }
-    // WAHA toggles (nested keys)
+    // WAHA toggles (nested keys: onNew, onDue)
     ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(btn=>{
       btn.addEventListener('click', ()=>{
-        const key = btn.dataset.ntfToggle; // e.g. "waha.enabled"
+        const key = btn.dataset.ntfToggle; // e.g. "waha.onNew"
         const [parent, child] = key.split('.');
         const cur = loadEpConfig();
         if (!cur[parent]) cur[parent] = {};
@@ -13095,24 +13021,6 @@ function renderEpConfigSections(w){
       const field = inp.dataset.wahaField;
       if (cfg.waha && cfg.waha[field] !== undefined) inp.value = cfg.waha[field];
     });
-    // Schedule fields (data-wa-sched)
-    const sched = cfg.waha?.schedule || {};
-    const modeSel = ntfSec.querySelector('#ep-wa-sched-mode');
-    const dailyRow = ntfSec.querySelector('#ep-wa-sched-daily');
-    if (modeSel) modeSel.value = sched.mode || 'event';
-    if (dailyRow) dailyRow.style.display = (sched.mode === 'daily') ? 'flex' : 'none';
-    // Time input
-    const timeInp = ntfSec.querySelector('[data-wa-sched="time"]');
-    if (timeInp && sched.time !== undefined) timeInp.value = sched.time;
-    // Days checkboxes
-    const daysContainer = ntfSec.querySelector('[data-wa-sched="days"]');
-    if (daysContainer) {
-      const daysStr = sched.days || '';
-      const selected = daysStr ? daysStr.split(',').map(s => s.trim()).filter(s => s).map(Number) : [0,1,2,3,4,5,6];
-      daysContainer.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-        cb.checked = selected.includes(Number(cb.value));
-      });
-    }
     // WhatsApp link status in wa-status line
     const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
     const hasSession = !!(cfg.waha && cfg.waha.session);
@@ -13135,8 +13043,9 @@ function renderEpConfigSections(w){
     if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
     if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
     if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
-    // Revisión desde el servidor — consultar estado
+    // Revisión automática — consultar estado y pintar botón
     const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+    const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
     if (accountStatusEl) {
       accountStatusEl.textContent = 'Consultando estado...';
       accountStatusEl.style.color = '#64748b';
@@ -13144,21 +13053,26 @@ function renderEpConfigSections(w){
         chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
           void chrome.runtime.lastError;
           const statusEl = ntfSec.querySelector('#ep-wa-account-status');
+          const btnEl = ntfSec.querySelector('#ep-wa-account-register');
           if (!statusEl) return;
           if (resp && resp.ok) {
             if (resp.registered) {
-              statusEl.textContent = 'Cuenta registrada ✓ (revisión cada hora, 7am-11pm)';
+              statusEl.textContent = 'Cuenta registrada';
               statusEl.style.color = 'var(--ep-accent)';
+              if (btnEl) btnEl.textContent = 'Quitar registro';
             } else {
-              statusEl.textContent = 'Cuenta no registrada para revisión automática';
+              statusEl.textContent = 'Sin registrar';
               statusEl.style.color = '#64748b';
+              if (btnEl) btnEl.textContent = 'Registrar cuenta';
             }
           } else if (resp && resp.error === 'no_session') {
-            statusEl.textContent = 'Inicia sesión en eminus.uv.mx primero';
+            statusEl.textContent = 'Primero entra a eminus.uv.mx';
             statusEl.style.color = '#ef4444';
+            if (btnEl) btnEl.textContent = 'Registrar cuenta';
           } else {
-            statusEl.textContent = 'Cuenta no registrada para revisión automática';
+            statusEl.textContent = 'Sin registrar';
             statusEl.style.color = '#64748b';
+            if (btnEl) btnEl.textContent = 'Registrar cuenta';
           }
         });
       } catch {}
