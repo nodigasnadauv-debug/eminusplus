@@ -25,7 +25,8 @@ const { values, positionals } = parseArgs({
 
 const TOKEN_FILE = resolve('.relay-token.json');
 const DEFAULT_URL = 'https://eminusplus.vercel.app';
-const EXT_ORIGIN = 'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj'; // el backend exige el origen de la extensión
+// Nuevo ID de la extensión (actualizado tras rebuild/migración). Comentario: el viejo era hhmkanfafjomoffacpahenjnehfcnhaj.
+const EXT_ORIGIN = 'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf'; // el backend exige el origen de la extensión
 
 function printUsageAndExit(code = 1) {
   console.error(`

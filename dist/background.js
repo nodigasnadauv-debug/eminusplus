@@ -291,7 +291,8 @@ async function ensureMiuvSession() {
 // de respaldo durante la transición. probeWorkerBase() hace ping de salud (GET / ok:true)
 // al arrancar el SW, fija el base activo y lo persiste (ep_worker_base, cola lenta-positiva).
 const WORKER_URLS = ['https://eminusplus.vercel.app', 'https://eminus.uvplus.workers.dev'];
-const EP_EXT_ORIGIN = 'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj';
+// ID dinámico: usa chrome.runtime.id (la extensión conoce su propio ID) con fallback al nuevo.
+const EP_EXT_ORIGIN = 'chrome-extension://' + (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id ? chrome.runtime.id : 'nihoflbdkeoanlblkbfpneoecllcpocf');
 let WORKER_URL = WORKER_URLS[0];
 // Al despertar el SW: base persistido al instante (sin esperar el probe HTTP).
 // Así la primera request ya sale al base bueno; el probe queda solo como health-check.

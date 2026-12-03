@@ -332,11 +332,15 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     // Candado por instalacion: solo la extension oficial desbloquea /api/*.
     // Gracia hasta GRACE_UNTIL para versiones ya instaladas; despues, 403.
-    const EXT_ID = 'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj';
+    // Acepta AMBOS IDs (coexistencia durante la migración): viejo + nuevo.
+    const EXT_IDS = new Set([
+      'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj',      // viejo
+      'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf'       // nuevo (actual)
+    ]);
     const GRACE_UNTIL = Date.parse('2026-10-23T00:00:00Z');
     if (url.pathname.startsWith("/api/")) {
       const legacyOk = !origin || origin.includes('uv.mx') || origin.startsWith('chrome-extension://') || origin.includes('workers.dev') || origin.includes('localhost');
-      if (origin !== EXT_ID) {
+      if (!EXT_IDS.has(origin)) {
         if (Date.now() < GRACE_UNTIL && legacyOk) {
           cors["X-EP-Grace"] = 'id-required-after-2026-10-23';
         } else {

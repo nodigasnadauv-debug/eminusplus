@@ -36,7 +36,8 @@ async function fetchWithTimeout(url, options, timeoutMs) {
 async function main() {
   const env = getEnv();
   // El backend exige el origen de la extensión en todas las rutas /api/*
-const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json', 'Origin': 'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj' };
+  // Nuevo ID (actualizado tras rebuild/migración). Comentario: el viejo era hhmkanfafjomoffacpahenjnehfcnhaj.
+  const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json', 'Origin': 'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf' };
 
   // 1) Fetch cycle queue from brain
   let cycleRes;
