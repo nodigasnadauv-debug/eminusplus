@@ -88,6 +88,7 @@ _Mensaje automático de Eminus Plus_
 |---------|----------------|----------|
 | Error 401 / "relink" | Tu sesión de 30 días expiró o fue revocada | Botón **Enviarme el código** en la UI → nuevo OTP por WhatsApp → **Verificar** → sesión fresca 30 días |
 | No llega el código al vincular | El servicio no pudo enviar el WhatsApp | Revisá que tu número esté bien (10 dígitos) y volvé a presionar **Enviarme el código** |
+| No me llega el código por WhatsApp | El servicio de códigos está temporalmente caído | Probá en unos minutos. Si sigue, avisale a quien administra la extensión |
 | Error de red / timeout | Sin conexión a la red privada | Verificá tu conexión a internet e intentá de nuevo |
 | `host_permission` denegado | El navegador bloquea la conexión | El permiso ya está incluido; recargá la extensión |
 | Silencio total (no llega nada) | La configuración no se guardó | Revisá los ajustes, guardá y probá de nuevo |
@@ -101,6 +102,7 @@ _Mensaje automático de Eminus Plus_
 | Síntoma técnico | Causa | Diagnóstico / Solución |
 |-----------------|-------|------------------------|
 | "Enroll no envía código" | WAHA no responde / túnel caído / sesión no `WORKING` | 1) `node tools/relay-check.mjs --health`<br>2) En WAHA: `GET /api/sessions` → estado `WORKING`<br>3) Cloudflare Tunnel: logs en dashboard → `cloudflared` corriendo |
+| Enrol devuelve 502 | Tubo (ep-tunnel) caído o URL desactualizada | 1) `systemctl status ep-tunnel`<br>2) `journalctl -u ep-tunnel \| grep trycloudflare`<br>3) Confirmá que la URL reportada aparece en el cerebro: `GET /api/wa/state` con `X-VM-Key` muestra…<br>o `node tools/relay-check.mjs`<br>Con el servicio ep-tunnel ya no hay que actualizar WAHA_URL a mano |
 | Error 4xx | Sesión WAHA no está en `WORKING` | En WAHA: `GET /api/sessions` → re-emparejar si es `FAILED` |
 | Error de red / timeout (interno) | Tailscale desconectado | `tailscale status` y conectividad a la IP de Tailscale |
 | Mensaje no llega (201) | Número mal formado / JID inválido | Diagnosticar con `node tools/waha-diagnose.mjs --phone <10 dígitos>` |

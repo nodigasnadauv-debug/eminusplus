@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.18.0] - 2026-12-02
+
+### Fixed
+- Código de verificación que no llegaba: el túnel Cloudflare ahora corre como servicio permanente en la VM (tools/vm-tunnel.sh) y reporta su URL al cerebro automáticamente cada ciclo, así que ya no hay que actualizar WAHA_URL a mano ni se rompe el enrol cuando el túnel se reinicia.
+- Llamadas de la extensión al relay sin header Origin (403 FORBIDDEN_ORIGIN) que impedían verificar el número y activar los avisos.
+
 ## [3.17.0] - 2026-12-02
 
 ### Changed

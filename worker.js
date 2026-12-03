@@ -169,6 +169,17 @@ function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys
 function isThinkingLeak(s){ return /The user wants a one-sentence summary|Based on the provided context|Key elements to include|Here.?s a thinking process|Analyze the Request|system-reminder|Your operational mode|operational mode|read-only|build mode|markdown format|encabezados y listas cuando ayude/i.test(s || ""); }
 
 // WA Relay helpers
+function wahaBase(env) {
+  const direct = env.WAHA_URL;
+  if (direct && direct.trim()) return direct.trim();
+  return null; // Upstash fallback happens at call sites to avoid extra latency when direct is set
+}
+async function wahaBaseAsync(env) {
+  const direct = env.WAHA_URL;
+  if (direct && direct.trim()) return direct.trim();
+  const stored = await upGet(env, 'wa:tunnel:url');
+  return stored || null;
+}
 function normalizePhoneMX(phone) {
   const d = String(phone || '').replace(/\D/g, '');
   if (d.length === 10) return '521' + d;
@@ -641,6 +652,31 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
+    // WA Relay — Tunnel URL: guarda URL del túnel cloudflared (origen VM, X-VM-Key)
+    if (url.pathname === "/api/wa/tunnel-url" && req.method === "POST") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const body = await req.json().catch(() => ({}));
+        const urlStr = String(body.url || '').trim();
+        if (!urlStr.startsWith('https://')) {
+          return new Response(JSON.stringify({ ok: false, error: 'URL debe empezar con https://' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        await upSet(env, 'wa:tunnel:url', urlStr);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
     // WA Relay — Cycle done: log resultados (origen VM, X-VM-Key)
     if (url.pathname === "/api/wa/cycle-done" && req.method === "POST") {
       try {
@@ -727,7 +763,7 @@ export default {
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const otp = await getOTP(secret, phone);
         // Envía por WAHA
-        const wahaUrl = env.WAHA_URL;
+        const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const controller = new AbortController();
@@ -807,7 +843,7 @@ export default {
         }
         msg += '_Mensaje automático de Eminus Plus_';
         // Envía por WAHA
-        const wahaUrl = env.WAHA_URL;
+        const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const controller = new AbortController();

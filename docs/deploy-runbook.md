@@ -90,6 +90,24 @@ Verificar que no hay errores y que los códigos de estado son 2xx.
 
 ## 7. Persistencia del túnel — systemd (recomendado)
 
+### Método recomendado: script `vm-tunnel.sh` (auto-sanación + reporte automático)
+
+```bash
+curl -sO https://raw.githubusercontent.com/nodigasnadauv-debug/eminusplus/main/tools/vm-tunnel.sh
+sudo bash vm-tunnel.sh
+```
+
+El script:
+- Instala y configura el servicio systemd **`ep-tunnel`** (reinicia solo si se cae).
+- Escribe la URL actual del túnel en **`/etc/ep-tunnel-url`**.
+- **Ya no hace falta actualizar `WAHA_URL` a mano**: la VM reporta la URL al cerebro cada hora (`vm-cycle` → `POST /api/wa/tunnel-url`) y Vercel la usa si no tiene `WAHA_URL` configurado.
+
+> **Nota:** El método systemd manual (abajo) sigue funcionando, pero requiere actualizar `WAHA_URL` manualmente al cambiar la URL del quick tunnel.
+
+---
+
+### Método manual (alternativo): systemd directo
+
 Crear `/etc/systemd/system/cloudflared-waha.service`:
 
 ```ini
@@ -131,20 +149,22 @@ sudo journalctl -u cloudflared-waha -f   # ver la URL impresa
 
 ---
 
-## 9. Operación — Cambio de URL del quick tunnel
+## 9. Operación — Cambio de URL del quick tunnel (ahora automático)
 
-Cuando la URL del quick tunnel cambia (reinicio de VM, caída del túnel, reconexión):
+Con el script `vm-tunnel.sh` (sección 7), **el cambio de URL es automático**:
 
-1. En la VM, reconectar el túnel:
-   ```bash
-   cloudflared tunnel --url http://localhost:3000
-   ```
-2. Copiar la nueva URL `https://xxxxxxxx.trycloudflare.com` que imprime la salida.
-3. En Vercel, actualizar la variable de entorno `WAHA_URL` con la nueva URL (Project Settings → Environment Variables → Production + Preview).
-4. Redesplegar en Vercel (UI → Redeploy o CLI `vercel --prod`).
-5. Verificar el relay:
-   ```bash
-   node tools/relay-check.mjs status
-   ```
+- El servicio `ep-tunnel` se auto-repara (reinicia solo si se cae).
+- La VM reporta la nueva URL al cerebro cada hora vía `vm-cycle` → `POST /api/wa/tunnel-url`.
+- Vercel la consume automáticamente si no tiene `WAHA_URL` fijado en sus variables de entorno.
 
-> **Nota:** Para evitar rotaciones de URL, se recomienda usar un túnel nombrado con dominio propio en Cloudflare o ejecutar `cloudflared` como servicio systemd (ver sección **Persistencia del túnel — systemd**).
+**Verificación:**
+```bash
+# Opción 1: desde local
+node tools/relay-check.mjs status
+
+# Opción 2: en la VM (ver URL actual y logs)
+cat /etc/ep-tunnel-url
+sudo journalctl -u ep-tunnel -f
+```
+
+> **Nota:** Si usas el método systemd manual (sin el script), el procedimiento manual anterior sigue aplicando.

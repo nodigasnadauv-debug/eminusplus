@@ -124,7 +124,29 @@ const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/
     console.warn(`Warning: no se pudo reportar cycle-done al cerebro: ${e.message}`);
   }
 
-  // 4) Summary
+  // 4) Report tunnel URL if available (best-effort)
+  const tunnelUrlFile = process.env.TUNNEL_URL_FILE || '/etc/ep-tunnel-url';
+  try {
+    const fs = await import('fs');
+    const url = fs.readFileSync(tunnelUrlFile, 'utf8').trim().split('\n')[0];
+    if (url && url.startsWith('http')) {
+      try {
+        await fetchWithTimeout(`${env.RELAY_URL}/api/wa/tunnel-url`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ url })
+        }, 8000);
+      } catch (e) {
+        console.warn(`Warning: no se pudo reportar tunnel-url al cerebro: ${e.message}`);
+      }
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') {
+      console.warn(`Warning: error leyendo tunnel-url: ${e.message}`);
+    }
+  }
+
+  // 5) Summary
   console.log(`cycle: ${queue.length} mensajes, ok ${ok}, fail ${fail}`);
   process.exit(0);
 }

@@ -93,6 +93,8 @@ curl -H "X-VM-Key: $VM_CYCLE_SECRET" https://eminusplus.vercel.app/api/wa/state
 ```
 Respuesta esperada: `{ "ok": true, "accounts": N, "lastCycle": { "ts": "...", "sent": ..., "failed": ... } | null }`
 
+> **Nota**: El ciclo horario también reporta la URL del tubo Cloudflare (`/api/wa/tunnel-url`), así el cerebro siempre tiene la URL vigente aunque el túnel se reinicie. Si cambiás la URL a mano, no hace falta tocar Vercel: al próximo ciclo se actualiza sola.
+
 ## 6. Troubleshooting
 
 | Síntoma | Causa probable | Acción |

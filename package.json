@@ -15,8 +15,9 @@
     "check:relay": "node tools/check-relay.mjs",
     "check:sched": "node tools/check-scheduler.mjs",
     "check:wa-flow": "node tools/check-wa-flow.mjs",
+    "check:tunnel": "node tools/check-tunnel-sync.mjs",
     "cycle": "node tools/vm-cycle.mjs",
-    "check:all": "npm run check && npm run check:bg && npm run check:manifest && npm run check:tools && npm run check:waha-cfg && npm run check:waha-bg && npm run check:relay && npm run check:sched && npm run check:wa-flow",
+    "check:all": "npm run check && npm run check:bg && npm run check:manifest && npm run check:tools && npm run check:waha-cfg && npm run check:waha-bg && npm run check:relay && npm run check:sched && npm run check:wa-flow && npm run check:tunnel",
     "preview": "node tools/template-preview.mjs"
   }
 }

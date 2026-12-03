@@ -12,6 +12,8 @@ const checks = [
     '/api/wa/cycle-done',
     '/api/wa/state',
     '/api/wa/unregister',
+    '/api/wa/tunnel-url',
+    'wahaBase',
     'onNew',
     'onDue',
     'X-VM-Key',
