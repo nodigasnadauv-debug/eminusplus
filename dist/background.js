@@ -510,7 +510,16 @@ async function epEnsureUrls() {
   for (const b of WORKER_URLS) { if (b !== WORKER_URLS[0]) _unlockCandidates.push(b); }
   let _unlockLastErr = 'Unlock sin respuesta';
   for (const base of _unlockCandidates) {
-    const r = await fetch(base + '/api/unlock', { method: 'GET', credentials: 'omit', headers: { Origin: EP_EXT_ORIGIN } });
+    let r;
+    try {
+      r = await fetch(base + '/api/unlock', { method: 'GET', credentials: 'omit', headers: { Origin: EP_EXT_ORIGIN } });
+    } catch (e) {
+      // Transporte caído a esta base: NO propagar el TypeError crudo ("Failed to fetch")
+      // hasta los widgets — probar la otra base y reportar la base concreta para que
+      // el mensaje del widget distinga red-real de rechazo por ID/permisos.
+      _unlockLastErr = 'Unlock sin red @ ' + base + ' (' + (e && e.message || e) + ')';
+      continue;
+    }
     if (!r.ok) { _unlockLastErr = 'Unlock HTTP ' + r.status + ' @ ' + base; continue; }
     const j = await r.json().catch(() => ({}));
     if (!j.key) { _unlockLastErr = 'Unlock sin clave @ ' + base; continue; }
@@ -679,14 +688,20 @@ async function fetchMiuvViaWorker(pathKey) {
     if (!cookieHeader) throw new Error('No hay sesión activa en MiUV');
     // PUT real de cookies: la regla DNR de sesión las viaja al Worker aunque fetch() no permita Cookie
     await ensureDnrWorkerCookieRule(cookieHeader);
-    const response = await fetch(`${WORKER_URL}/api/miuv/${path}`, {
-      method: 'GET',
-      headers: {
-        'Referer': 'https://eminus.uv.mx/eminus4/page/course/list',
-        Origin: EP_EXT_ORIGIN,
-      },
-      signal: controller.signal
-    });
+    let response;
+    try {
+      response = await fetch(`${WORKER_URL}/api/miuv/${path}`, {
+        method: 'GET',
+        headers: {
+          'Referer': 'https://eminus.uv.mx/eminus4/page/course/list',
+          Origin: EP_EXT_ORIGIN,
+        },
+        signal: controller.signal
+      });
+    } catch (e) {
+      // Igual que unlock: nombrar la base caída en vez de soltar "Failed to fetch" a secas
+      throw new Error('Worker sin red @ ' + WORKER_URL + ' (' + (e && e.message || e) + ')');
+    }
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       if (err.error === 'SESSION_EXPIRED') throw new Error('No hay sesión activa en MiUV');
@@ -1464,8 +1479,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         try {
           const s = await epnReadSettings();
           const waha = s.waha;
-          if (!waha || !waha.enabled) {
-            sendResponse({ ok: true, waha: { skipped: true } });
+          // Flujo unificado: el gate real es el token del relay (epnWaSend lo valida).
+          // El viejo interruptor waha.enabled quedó obsoleto; solo se respeta si está explícitamente en false.
+          if (waha && waha.relayEnabled === false) {
+            sendResponse({ ok: false, waha: { ok: false, error: 'avisos desactivados', code: 'disabled' } });
             return;
           }
           // Item de demo para el relay (formato {titulo, curso, vence})
