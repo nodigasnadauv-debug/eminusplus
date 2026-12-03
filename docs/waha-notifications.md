@@ -17,22 +17,18 @@ Extensión (worker de fondo)
 - **La extensión NO contiene la API key de WAHA**. El relay valida cada petición con: ID de extensión registrado, token firmado (HMAC-SHA256) válido 30 días, OTP de vinculación, y rate-limit por IP/extensión.
 - **Todas las notificaciones salen con plantilla fija "Eminus Plus"** (no rebrandeable). El texto, formato y remitente son inmutables desde la extensión.
 
-## Configuración del usuario
-Campos en la UI de opciones (se guardan en `ep_cfg`):
+## Configuración del usuario (flujo unificado en 4 pasos)
+La UI guía al usuario pantalla por pantalla:
 
-| Campo | Formato | Ejemplo | Estado |
-|-------|---------|---------|--------|
-| Avisar tareas nuevas | `true` / `false` | `false` (apagado por omisión) | *usuario final* |
-| Avisar recordatorios | `true` / `false` | `false` (apagado por omisión) | *usuario final* |
-| Teléfono | **10 dígitos nacionales, SIN lada** | `9511231163` | *usuario final* |
-| Enviarme el código | botón | — | *usuario final* |
-| Verificar | botón (código de 6 dígitos) | — | *usuario final* |
+| Paso | Qué ve el usuario | Acción |
+|------|-------------------|--------|
+| 1 | **"Poné tu número (10 dígitos, sin lada)"** | Ingresa 10 dígitos nacionales (sin `+`, sin espacios, sin guiones; la lada `52` y el `1` de México los agrega la extensión) → botón **Enviarme el código** |
+| 2 | **"Ingresá el código de 6 dígitos que llega por WhatsApp"** | Escribe el código de 6 dígitos recibido → botón **Verificar** |
+| 3 | **"Elegí qué querés recibir: Tareas nuevas y/o Recordatorios"** | Chips de selección (ambos **apagados por omisión**) → botón **Activar avisos** |
+| 4 | **"Listo: avisos activos"** | Confirmación final. Desde aquí: **Desactivar** (apaga todo y desvincula) o **Probar** (envía un mensaje de prueba) |
 
-> **Teléfono:** sin `+`, sin espacios, sin guiones. Solo 10 dígitos nacionales; la lada `52` y el `1` de México los agrega la extensión automáticamente.
->
-> **Avisar tareas nuevas:** te llega un WhatsApp cuando aparece una tarea/foro/examen nuevo pendiente.
->
-> **Avisar recordatorios:** te avisa cuando algo está por vencer (24 h antes, y el resumen si configuraste horario).
+> **Nota:** funciona con la PC apagada. El registro en la nube es automático al completar el paso 3.
+> **WAHA / relay / VM:** solo en sección "Solo para el operador" / arquitectura.
 
 ## Vinculación por código (OTP)
 1. En la UI de opciones: botón **Enviarme el código** → la extensión genera `enroll_id` y lo envía al servicio.

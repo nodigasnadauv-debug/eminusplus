@@ -12653,36 +12653,11 @@ function renderEpConfigSections(w){
       </div>
       <div class="ep-cfg-group">
         <p class="ep-cfg-label">Notificaciones WhatsApp</p>
-        <div class="ep-cfg-desc" style="margin-bottom:8px; font-size:11px; color:#64748b;">Escribe tu número y elige qué quieres recibir.</div>
-        <div class="ep-cfg-row" style="margin-top:4px;">
-          <div style="flex:1; min-width:0;">
-            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Teléfono (10 dígitos, sin lada)</div>
-            <input type="tel" class="ep-config-input" data-waha-field="phone" value="${cfg.waha?.phone||''}" placeholder="2283119258" spellcheck="false" maxlength="10" inputmode="numeric" style="width:100%; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a;">
-          </div>
+        <div class="ep-cfg-desc" style="margin-bottom:12px; font-size:12px; color:#64748b;">Te avisamos por WhatsApp cuando tengas algo pendiente.</div>
+        <div id="ep-wa-step-card" style="position:relative; min-height:120px;">
+          <!-- Step content injected by __epnPaint -->
         </div>
-        <div class="ep-cfg-row" style="margin-top:8px;">
-          <div style="flex:1; min-width:0;">
-            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Avisar tareas nuevas</div>
-            <button class="ep-toggle ${cfg.waha?.onNew?'on':''}" data-ntf-toggle="waha.onNew" aria-label="Avisar tareas nuevas"></button>
-          </div>
-        </div>
-        <div class="ep-cfg-row" style="margin-top:4px;">
-          <div style="flex:1; min-width:0;">
-            <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:4px;">Avisar recordatorios</div>
-            <button class="ep-toggle ${cfg.waha?.onDue?'on':''}" data-ntf-toggle="waha.onDue" aria-label="Avisar recordatorios"></button>
-          </div>
-        </div>
-        <!-- Vinculación OTP -->
-        <div class="ep-cfg-row" style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button class="ep-config-btn" id="ep-wa-enroll" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviarme el código</button>
-          <input type="text" class="ep-config-input" id="ep-wa-otp" placeholder="Código de 6 dígitos" maxlength="6" inputmode="numeric" style="width:140px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; font-family:monospace; background:#fff; color:#0f172a; display:none;">
-          <button class="ep-config-btn" id="ep-wa-verify" style="width:auto; padding:0 12px; height:30px; font-size:11px; display:none;">Verificar</button>
-        </div>
-        <!-- Revisión automática (IDs para U02) -->
-        <div class="ep-cfg-row" style="margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0;">
-          <div id="ep-wa-account-status" style="font-size:12px; color:#64748b; margin-bottom:8px;"></div>
-          <button class="ep-config-btn" id="ep-wa-account-register" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Registrar cuenta</button>
-        </div>
+        <div id="ep-notif-wa-status" style="margin-top:10px; font-size:12px; font-weight:600; color:#0f172a; min-height:18px;"></div>
       </div>
       <div class="ep-cfg-group">
         <p class="ep-cfg-label">Estado</p>
@@ -12701,86 +12676,315 @@ function renderEpConfigSections(w){
         </div>
       </div>
     `;
+    // Helper: determina el paso actual según cfg + estado de cuenta (respuesta epWaAccountStatus)
+    const __epnGetStep = (cfg, accountResp) => {
+      const w = cfg.waha || {};
+      const hasPhone = !!(w.phone && String(w.phone).replace(/\D/g, '').length === 10);
+      const hasSession = !!w.session;
+      const registered = accountResp?.registered === true;
+      if (!hasPhone) return 'start';
+      if (!hasSession) return 'code';
+      if (!registered) return 'modos';
+      return 'activo';
+    };
+
+    // Pinta un paso dentro de la tarjeta con cross-fade
+    const __epnPaintStep = (ntfSec, step, cfg, accountResp) => {
+      const card = ntfSec.querySelector('#ep-wa-step-card');
+      const statusEl = ntfSec.querySelector('#ep-notif-wa-status');
+      const isDark = !!cfg.dark;
+      const accent = 'var(--ep-accent)';
+      const muted = isDark ? '#94a3b8' : '#64748b';
+      const errorColor = '#ef4444';
+      const okColor = accent;
+      const w = cfg.waha || {};
+      const phone = w.phone || '';
+      const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+      const onNew = !!w.onNew;
+      const onDue = !!w.onDue;
+
+      // Cross-fade: saliente fade-out, entrante fade-in. Respetar prefers-reduced-motion.
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const fadeDur = reduceMotion ? 0 : 180;
+      const slideDur = reduceMotion ? 0 : 120;
+      const hasTransform = !reduceMotion;
+      const outgoing = card.querySelector('.ep-wa-step');
+      const paintNew = (html) => {
+        const incoming = document.createElement('div');
+        incoming.className = 'ep-wa-step';
+        const trans = hasTransform ? 'opacity 180ms ease-out, transform 180ms ease-out' : 'opacity 180ms ease-out';
+        incoming.style.cssText = 'opacity:0;' + (hasTransform ? ' transform:translateY(4px);' : '') + ' transition:' + trans + ';';
+        incoming.innerHTML = html;
+        if (outgoing) {
+          const outTrans = hasTransform ? 'opacity 120ms ease-out, transform 120ms ease-out' : 'opacity 120ms ease-out';
+          outgoing.style.transition = outTrans;
+          outgoing.style.opacity = '0';
+          if (hasTransform) outgoing.style.transform = 'translateY(-4px)';
+          setTimeout(() => { outgoing.remove(); card.appendChild(incoming); requestAnimationFrame(() => { incoming.style.opacity = '1'; if (hasTransform) incoming.style.transform = 'translateY(0)'; }); }, slideDur);
+        } else {
+          card.appendChild(incoming);
+          requestAnimationFrame(() => { incoming.style.opacity = '1'; if (hasTransform) incoming.style.transform = 'translateY(0)'; });
+        }
+      };
+
+      // Botón primario con feedback :active (scale 0.97)
+      const primaryBtnStyle = `width:100%; padding:12px 16px; border:none; border-radius:10px; background:${accent}; color:#fff; font-size:13px; font-weight:600; cursor:pointer; transition:transform 100ms ease-out, filter 100ms ease;`;
+      const ghostBtnStyle = `width:100%; padding:10px 16px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; background:transparent; color:${isDark ? '#e2e8f0' : '#0f172a'}; font-size:12px; font-weight:500; cursor:pointer; transition:background 120ms ease, border-color 120ms ease;`;
+
+      let html = '';
+      if (step === 'start') {
+        html = `
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div style="font-size:13px; font-weight:600; color:#0f172a;">Tu número de WhatsApp</div>
+              <div style="font-size:12px; color:${muted};">Solo 10 dígitos, sin lada ni espacios.</div>
+            </div>
+            <input type="tel" class="ep-config-input" data-waha-field="phone" value="${phone}" placeholder="5512345678" spellcheck="false" maxlength="10" inputmode="numeric" style="width:100%; padding:12px 14px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; font-size:14px; font-family:monospace; letter-spacing:2px; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none; transition:border-color 120ms ease, box-shadow 120ms ease;">
+            <button class="ep-config-btn" id="ep-wa-enroll" style="${primaryBtnStyle}">Enviarme el código</button>
+          </div>`;
+      } else if (step === 'code') {
+        html = `
+          <div style="display:flex; flex-direction:column; gap:14px; text-align:center;">
+            <div style="font-size:13px; font-weight:600; color:#0f172a;">Te enviamos un código de 6 dígitos por WhatsApp</div>
+            <div style="font-size:12px; color:${muted};">Al número <strong>${phoneDisplay}</strong></div>
+            <input type="text" class="ep-config-input" id="ep-wa-otp" placeholder="••••••" maxlength="6" inputmode="numeric" style="width:100%; padding:14px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; font-size:20px; font-family:monospace; letter-spacing:8px; text-align:center; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none; transition:border-color 120ms ease, box-shadow 120ms ease;">
+            <button class="ep-config-btn" id="ep-wa-verify" style="${primaryBtnStyle}">Verificar</button>
+            <button class="ep-config-btn" id="ep-wa-back-phone" style="${ghostBtnStyle}">Cambiar número</button>
+          </div>`;
+      } else if (step === 'modos') {
+        const chipStyle = (active) => `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${active ? accent : (isDark ? '#334155' : '#e2e8f0')}; background:${active ? (isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)') : 'transparent'}; color:${active ? accent : (isDark ? '#cbd5e1' : '#475569')}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+        html = `
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <div style="font-size:13px; font-weight:600; color:#0f172a; text-align:center;">¿Qué quieres recibir?</div>
+            <div style="display:flex; gap:10px;">
+              <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
+                <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
+                <div>Avisa cuando aparezca una actividad nueva</div>
+              </button>
+              <button class="ep-wa-chip" data-mode="onDue" style="${chipStyle(onDue)}" aria-pressed="${onDue}">
+                <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">RECORDATORIOS</div>
+                <div>Avisa antes de que venza una entrega</div>
+              </button>
+            </div>
+            <button class="ep-config-btn" id="ep-wa-register-account" style="${primaryBtnStyle}">Activar avisos</button>
+            <div style="font-size:11px; color:${muted}; text-align:center;">Funciona con tu compu apagada.</div>
+          </div>`;
+      } else if (step === 'activo') {
+        const parts = [];
+        if (onNew) parts.push('Tareas nuevas');
+        if (onDue) parts.push('Recordatorios');
+        const summary = parts.length ? parts.join(' y ') + ` · ${phoneDisplay}` : `Sin modos activos · ${phoneDisplay}`;
+        html = `
+          <div style="display:flex; flex-direction:column; gap:14px; text-align:center;">
+            <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">✓ Avisos activos</span>
+            <div style="font-size:12px; color:${muted};">${summary}</div>
+            <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
+            <button class="ep-config-btn" id="ep-notif-wa-test" style="${primaryBtnStyle}">Probar</button>
+          </div>`;
+      }
+      paintNew(html);
+
+      // Status line helper
+      const setStatus = (msg, type) => {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
+        statusEl.dataset.userSet = type === 'user' ? '1' : '';
+      };
+
+      // Bind events for the new step
+      const newStepEl = card.querySelector('.ep-wa-step');
+      if (!newStepEl) return;
+
+      // Phone input (start step)
+      const phoneInp = newStepEl.querySelector('[data-waha-field="phone"]');
+      if (phoneInp) {
+        let debounceTimer = null;
+        phoneInp.addEventListener('input', (e) => {
+          const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+          if (clean !== e.target.value) e.target.value = clean;
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            const cur = loadEpConfig();
+            if (!cur.waha) cur.waha = {};
+            cur.waha.phone = clean;
+            saveEpConfig(cur);
+            try{ navigator.vibrate?.(10); }catch{}
+          }, 400);
+        });
+        phoneInp.addEventListener('blur', () => {
+          const val = phoneInp.value.replace(/\D/g, '');
+          if (val.length > 0 && val.length < 10) setStatus('Faltan dígitos del número', 'neutral');
+        });
+      }
+
+      // Enroll button (start step)
+      const enrollBtn = newStepEl.querySelector('#ep-wa-enroll');
+      if (enrollBtn) {
+        enrollBtn.addEventListener('click', () => {
+          const p = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
+          if (!p || p.length !== 10) { setStatus('Ingresa un teléfono de 10 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+          enrollBtn.disabled = true; enrollBtn.textContent = 'Enviando...';
+          chrome.runtime.sendMessage({ action: 'epWaEnroll', phone: p }, (resp) => {
+            void chrome.runtime.lastError;
+            enrollBtn.disabled = false; enrollBtn.textContent = 'Enviarme el código';
+            if (resp && resp.ok) {
+              setStatus('Te enviamos un código por WhatsApp', 'ok');
+              __epnPaint(); // will transition to 'code' step
+            } else {
+              const err = resp?.error || '';
+              let msg = 'No se pudo, intentá de nuevo';
+              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
+              else if (err === 'invalid_number' || err === 'not_on_whatsapp' || err === 'inexistente') msg = 'Ese número no tiene WhatsApp';
+              setStatus(msg, 'error');
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+
+      // OTP input (code step)
+      const otpInput = newStepEl.querySelector('#ep-wa-otp');
+      if (otpInput) {
+        otpInput.addEventListener('input', (e) => {
+          const clean = e.target.value.replace(/\D/g, '').slice(0, 6);
+          if (clean !== e.target.value) e.target.value = clean;
+        });
+        // Focus first input
+        setTimeout(() => otpInput.focus(), 50);
+      }
+
+      // Verify button (code step)
+      const verifyBtn = newStepEl.querySelector('#ep-wa-verify');
+      if (verifyBtn) {
+        verifyBtn.addEventListener('click', () => {
+          const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
+          if (!code || code.length !== 6) { setStatus('Ingresa el código de 6 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+          verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando...';
+          chrome.runtime.sendMessage({ action: 'epWaVerify', code }, (resp) => {
+            void chrome.runtime.lastError;
+            verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar';
+            if (resp && resp.ok) {
+              setStatus('WhatsApp vinculada ✓', 'ok');
+              if (otpInput) { otpInput.value = ''; }
+              __epnPaint(); // will transition to 'modos' or 'activo'
+            } else {
+              setStatus('Ese código no es, pedí otro', 'error');
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+
+      // Back to phone (code step)
+      const backBtn = newStepEl.querySelector('#ep-wa-back-phone');
+      if (backBtn) {
+        backBtn.addEventListener('click', () => {
+          const cur = loadEpConfig();
+          if (cur.waha) { cur.waha.session = ''; cur.waha.enabled = false; }
+          saveEpConfig(cur);
+          __epnPaint();
+          try{ navigator.vibrate?.(10); }catch{}
+        });
+      }
+
+      // Mode chips (modos step)
+      newStepEl.querySelectorAll('.ep-wa-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const mode = chip.dataset.mode; // 'onNew' or 'onDue'
+          const cur = loadEpConfig();
+          if (!cur.waha) cur.waha = {};
+          cur.waha[mode] = !cur.waha[mode];
+          saveEpConfig(cur);
+          __epnPaint();
+          try{ navigator.vibrate?.(10); }catch{}
+        });
+      });
+
+      // Register account (modos step)
+      const regBtn = newStepEl.querySelector('#ep-wa-register-account');
+      if (regBtn) {
+        regBtn.addEventListener('click', () => {
+          regBtn.disabled = true; regBtn.textContent = 'Activando...';
+          chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+            void chrome.runtime.lastError;
+            regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
+            if (resp && resp.ok) {
+              setStatus('Avisos activados', 'ok');
+              __epnPaint(); // will transition to 'activo'
+            } else if (resp && resp.error === 'no_session') {
+              setStatus('Primero entra a eminus.uv.mx', 'error');
+            } else {
+              setStatus('No se pudo, intentá de nuevo', 'error');
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+
+      // Unregister (activo step)
+      const unregBtn = newStepEl.querySelector('#ep-wa-unregister');
+      if (unregBtn) {
+        unregBtn.addEventListener('click', () => {
+          unregBtn.disabled = true; unregBtn.textContent = 'Desactivando...';
+          chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
+            void chrome.runtime.lastError;
+            unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
+            if (resp && resp.ok) {
+              setStatus('Avisos desactivados', 'ok');
+              __epnPaint(); // will transition to 'modos'
+            } else if (resp && resp.error === 'no_session') {
+              setStatus('Primero entra a eminus.uv.mx', 'error');
+            } else {
+              setStatus('No se pudo, intentá de nuevo', 'error');
+            }
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+
+      // Test button (activo step)
+      const testBtn = newStepEl.querySelector('#ep-notif-wa-test');
+      if (testBtn) {
+        testBtn.addEventListener('click', () => {
+          chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
+            void chrome.runtime.lastError;
+            const wa = resp?.waha;
+            if (wa && wa.ok) setStatus('WhatsApp: enviado OK', 'ok');
+            else if (wa && wa.ok === false) setStatus('WhatsApp: error ' + (wa.error || 'desconocido'), 'error');
+            else setStatus('WhatsApp: no configurado', 'neutral');
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+    };
+
     const __epnPaint = () => {
       const c2 = loadEpConfig();
       const ths = (Array.isArray(c2.notifThresholds) && c2.notifThresholds.length) ? [...new Set(c2.notifThresholds.map(Number))].sort((a,b)=>b-a) : [24,6,1];
       const __epnDark = !!c2.dark;
       ntfSec.querySelectorAll('.ep-notif-th').forEach(b => {
         const on = ths.includes(Number(b.dataset.th));
-        // FIX dark: chips de horas dark-aware (el inline gana a las reglas dark de hoja)
         b.style.background = on ? 'var(--ep-accent)' : (__epnDark ? '#1e2e4a' : '#f8fafc');
         b.style.borderColor = on ? 'var(--ep-accent)' : (__epnDark ? '#2a3f62' : '#e2e8f0');
         b.style.color = on ? '#fff' : (__epnDark ? '#cbd5e1' : '#475569');
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
-      // Flat toggles (notifNew, etc.)
       ntfSec.querySelectorAll('[data-ntf-toggle]:not([data-ntf-toggle^="waha."])').forEach(b => b.classList.toggle('on', !!c2[b.dataset.ntfToggle]));
-      // WAHA nested toggles
-      ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(b => {
-        const [parent, child] = b.dataset.ntfToggle.split('.');
-        b.classList.toggle('on', !!(c2[parent] && c2[parent][child]));
-      });
-      // WAHA text inputs
-      ntfSec.querySelectorAll('[data-waha-field]').forEach(inp => {
-        const field = inp.dataset.wahaField;
-        if (c2.waha && c2.waha[field] !== undefined) inp.value = c2.waha[field];
-      });
-      // WhatsApp link status in wa-status line
-      const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
-      const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
-      const otpInput = ntfSec.querySelector('#ep-wa-otp');
-      const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
-      const hasSession = !!(c2.waha && c2.waha.session);
-      if (waStatusEl && !waStatusEl.dataset.userSet) {
-        if (hasSession) {
-          waStatusEl.textContent = 'WhatsApp vinculada ✓';
-          waStatusEl.style.color = 'var(--ep-accent)';
-        } else if (c2.waha?.enabled && c2.waha?.phone) {
-          waStatusEl.textContent = 'WhatsApp: pendiente de verificación';
-          waStatusEl.style.color = '#f59e0b';
-        } else {
-          waStatusEl.textContent = 'Vincula tu WhatsApp para recibir avisos';
-          waStatusEl.style.color = '#94a3b8';
-        }
-      }
-      // Revisión automática — consultar estado y pintar botón
+
+      // Consultar estado de cuenta y pintar el paso correspondiente
       const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
-      const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
-      if (accountStatusEl) {
-        accountStatusEl.textContent = 'Consultando estado...';
-        accountStatusEl.style.color = '#64748b';
-        try {
-          chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
-            void chrome.runtime.lastError;
-            const statusEl = ntfSec.querySelector('#ep-wa-account-status');
-            const btnEl = ntfSec.querySelector('#ep-wa-account-register');
-            if (!statusEl) return;
-            if (resp && resp.ok) {
-              if (resp.registered) {
-                statusEl.textContent = 'Cuenta registrada';
-                statusEl.style.color = 'var(--ep-accent)';
-                if (btnEl) btnEl.textContent = 'Quitar registro';
-              } else {
-                statusEl.textContent = 'Sin registrar';
-                statusEl.style.color = '#64748b';
-                if (btnEl) btnEl.textContent = 'Registrar cuenta';
-              }
-            } else if (resp && resp.error === 'no_session') {
-              statusEl.textContent = 'Primero entra a eminus.uv.mx';
-              statusEl.style.color = '#ef4444';
-              if (btnEl) btnEl.textContent = 'Registrar cuenta';
-            } else {
-              statusEl.textContent = 'Sin registrar';
-              statusEl.style.color = '#64748b';
-              if (btnEl) btnEl.textContent = 'Registrar cuenta';
-            }
-          });
-        } catch {}
+      try {
+        chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
+          void chrome.runtime.lastError;
+          const step = __epnGetStep(c2, resp);
+          __epnPaintStep(ntfSec, step, c2, resp);
+        });
+      } catch {
+        // Si falla la consulta, asumir no registrado
+        __epnPaintStep(ntfSec, __epnGetStep(c2, null), c2, null);
       }
-      // Reset OTP UI state on repaint
-      if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
-      if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
-      if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
+
       const st = ntfSec.querySelector('#ep-notif-status');
       const hint = ntfSec.querySelector('#ep-notif-hint');
       if (st && hint) {
@@ -12852,149 +13056,6 @@ function renderEpConfigSections(w){
       } catch {}
       try{ navigator.vibrate?.(10); }catch{}
     });
-    // WAHA text inputs — input con debounce 400ms, solo dígitos, máx 10
-    ntfSec.querySelectorAll('[data-waha-field]').forEach(inp=>{
-      let debounceTimer = null;
-      inp.addEventListener('input', (e)=>{
-        // Sanitizar: solo dígitos, máx 10
-        const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
-        if (clean !== e.target.value) e.target.value = clean;
-        // Debounce guardado
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          const field = inp.dataset.wahaField;
-          const cur = loadEpConfig();
-          if (!cur.waha) cur.waha = {};
-          cur.waha[field] = clean;
-          saveEpConfig(cur);
-          try{ navigator.vibrate?.(10); }catch{}
-        }, 400);
-      });
-      // Blur: validación amable — avisar si faltan dígitos
-      inp.addEventListener('blur', ()=>{
-        const val = inp.value.replace(/\D/g, '');
-        const waStatus = ntfSec.querySelector('#ep-notif-wa-status');
-        if (waStatus && val.length < 10 && val.length > 0) {
-          waStatus.textContent = 'WhatsApp: faltan dígitos del número';
-          waStatus.style.color = '#94a3b8';
-        }
-      });
-    });
-    // OTP Enrollment: "Enviar código" → epWaEnroll
-    const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
-    const otpInput = ntfSec.querySelector('#ep-wa-otp');
-    const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
-    const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
-    if (enrollBtn) {
-      enrollBtn.addEventListener('click', () => {
-        const phoneInp = ntfSec.querySelector('[data-waha-field="phone"]');
-        const phone = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
-        if (!phone || phone.length !== 10) {
-          if (waStatusEl) { waStatusEl.textContent = 'WhatsApp: ingresa un teléfono de 10 dígitos'; waStatusEl.style.color = '#ef4444'; }
-          try{ navigator.vibrate?.(6); }catch{}
-          return;
-        }
-        enrollBtn.disabled = true;
-        enrollBtn.textContent = 'Enviando...';
-        try {
-          chrome.runtime.sendMessage({ action: 'epWaEnroll', phone }, (resp) => {
-            void chrome.runtime.lastError;
-            enrollBtn.disabled = false;
-            enrollBtn.textContent = 'Enviar código';
-            if (resp && resp.ok) {
-              if (waStatusEl) { waStatusEl.textContent = 'Te enviamos un código por WhatsApp'; waStatusEl.style.color = 'var(--ep-accent)'; }
-              if (otpInput) otpInput.style.display = 'inline-block';
-              if (verifyBtn) verifyBtn.style.display = 'inline-block';
-              if (otpInput) otpInput.focus();
-            } else {
-              if (waStatusEl) { waStatusEl.textContent = 'Error: ' + (resp?.error || 'no se pudo enviar'); waStatusEl.style.color = '#ef4444'; }
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        } catch {}
-      });
-    }
-    // OTP Verify: "Verificar" → epWaVerify
-    if (verifyBtn) {
-      verifyBtn.addEventListener('click', () => {
-        const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
-        if (!code || code.length !== 6) {
-          if (waStatusEl) { waStatusEl.textContent = 'WhatsApp: ingresa el código de 6 dígitos'; waStatusEl.style.color = '#ef4444'; }
-          try{ navigator.vibrate?.(6); }catch{}
-          return;
-        }
-        verifyBtn.disabled = true;
-        verifyBtn.textContent = 'Verificando...';
-        try {
-          chrome.runtime.sendMessage({ action: 'epWaVerify', code }, (resp) => {
-            void chrome.runtime.lastError;
-            verifyBtn.disabled = false;
-            verifyBtn.textContent = 'Verificar';
-            if (resp && resp.ok) {
-              if (waStatusEl) { waStatusEl.textContent = 'WhatsApp vinculada ✓'; waStatusEl.style.color = 'var(--ep-accent)'; }
-              if (otpInput) { otpInput.value = ''; otpInput.style.display = 'none'; }
-              if (verifyBtn) verifyBtn.style.display = 'none';
-              __epnPaint();
-            } else {
-              if (waStatusEl) { waStatusEl.textContent = 'Código inválido: ' + (resp?.error || 'intenta de nuevo'); waStatusEl.style.color = '#ef4444'; }
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        } catch {}
-      });
-    }
-    // Revisión automática — botón alterna registrar/quitar
-    const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
-    const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
-    if (registerBtn && accountStatusEl) {
-      registerBtn.addEventListener('click', () => {
-        const isRegistered = registerBtn.textContent === 'Quitar registro';
-        const action = isRegistered ? 'epWaUnregisterAccount' : 'epWaRegisterAccount';
-        const pendingText = isRegistered ? 'Quitando...' : 'Registrando...';
-        registerBtn.disabled = true;
-        registerBtn.textContent = pendingText;
-        try {
-          chrome.runtime.sendMessage({ action }, (resp) => {
-            void chrome.runtime.lastError;
-            registerBtn.disabled = false;
-            if (resp && resp.ok) {
-              if (isRegistered) {
-                accountStatusEl.textContent = 'Sin registrar';
-                accountStatusEl.style.color = '#64748b';
-                registerBtn.textContent = 'Registrar cuenta';
-              } else {
-                accountStatusEl.textContent = 'Cuenta registrada';
-                accountStatusEl.style.color = 'var(--ep-accent)';
-                registerBtn.textContent = 'Quitar registro';
-              }
-            } else if (resp && resp.error === 'no_session') {
-              accountStatusEl.textContent = 'Primero entra a eminus.uv.mx';
-              accountStatusEl.style.color = '#ef4444';
-              registerBtn.textContent = 'Registrar cuenta';
-            } else {
-              accountStatusEl.textContent = 'No se pudo: ' + (resp?.error || 'intenta de nuevo');
-              accountStatusEl.style.color = '#ef4444';
-              registerBtn.textContent = isRegistered ? 'Quitar registro' : 'Registrar cuenta';
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        } catch {}
-      });
-    }
-    // WAHA toggles (nested keys: onNew, onDue)
-    ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(btn=>{
-      btn.addEventListener('click', ()=>{
-        const key = btn.dataset.ntfToggle; // e.g. "waha.onNew"
-        const [parent, child] = key.split('.');
-        const cur = loadEpConfig();
-        if (!cur[parent]) cur[parent] = {};
-        cur[parent][child] = !cur[parent][child];
-        saveEpConfig(cur);
-        btn.classList.toggle('on', !!cur[parent][child]);
-        try{ navigator.vibrate?.(10); }catch{}
-        __epnPaint();
-      });
-    });
     // Revisión manual COMPLETA: tocar el estado "Notificaciones activas" fuerza un
     // check del SW (misma lógica que alarm/startup — sin depender de la consola del SW)
     const _stChk = ntfSec.querySelector('#ep-notif-status');
@@ -13011,95 +13072,18 @@ function renderEpConfigSections(w){
   } else if(ntfSec){
     // Flat toggles (notifNew, etc.)
     ntfSec.querySelectorAll('[data-ntf-toggle]:not([data-ntf-toggle^="waha."])').forEach(b => b.classList.toggle('on', !!cfg[b.dataset.ntfToggle]));
-    // WAHA nested toggles
-    ntfSec.querySelectorAll('[data-ntf-toggle^="waha."]').forEach(b => {
-      const [parent, child] = b.dataset.ntfToggle.split('.');
-      b.classList.toggle('on', !!(cfg[parent] && cfg[parent][child]));
-    });
-    // WAHA text inputs
-    ntfSec.querySelectorAll('[data-waha-field]').forEach(inp => {
-      const field = inp.dataset.wahaField;
-      if (cfg.waha && cfg.waha[field] !== undefined) inp.value = cfg.waha[field];
-    });
-    // WhatsApp link status in wa-status line
-    const waStatusEl = ntfSec.querySelector('#ep-notif-wa-status');
-    const hasSession = !!(cfg.waha && cfg.waha.session);
-    if (waStatusEl && !waStatusEl.dataset.userSet) {
-      if (hasSession) {
-        waStatusEl.textContent = 'WhatsApp vinculada ✓';
-        waStatusEl.style.color = 'var(--ep-accent)';
-      } else if (cfg.waha?.enabled && cfg.waha?.phone) {
-        waStatusEl.textContent = 'WhatsApp: pendiente de verificación';
-        waStatusEl.style.color = '#f59e0b';
-      } else {
-        waStatusEl.textContent = 'Vincula tu WhatsApp para recibir avisos';
-        waStatusEl.style.color = '#94a3b8';
-      }
-    }
-    // Reset OTP UI state on repaint
-    const enrollBtn = ntfSec.querySelector('#ep-wa-enroll');
-    const otpInput = ntfSec.querySelector('#ep-wa-otp');
-    const verifyBtn = ntfSec.querySelector('#ep-wa-verify');
-    if (enrollBtn) { enrollBtn.disabled = false; enrollBtn.textContent = 'Enviar código'; }
-    if (otpInput) { otpInput.style.display = 'none'; otpInput.value = ''; }
-    if (verifyBtn) { verifyBtn.style.display = 'none'; verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar'; }
-    // Revisión automática — consultar estado y pintar botón
-    const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
-    const registerBtn = ntfSec.querySelector('#ep-wa-account-register');
-    if (accountStatusEl) {
-      accountStatusEl.textContent = 'Consultando estado...';
-      accountStatusEl.style.color = '#64748b';
-      try {
-        chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
-          void chrome.runtime.lastError;
-          const statusEl = ntfSec.querySelector('#ep-wa-account-status');
-          const btnEl = ntfSec.querySelector('#ep-wa-account-register');
-          if (!statusEl) return;
-          if (resp && resp.ok) {
-            if (resp.registered) {
-              statusEl.textContent = 'Cuenta registrada';
-              statusEl.style.color = 'var(--ep-accent)';
-              if (btnEl) btnEl.textContent = 'Quitar registro';
-            } else {
-              statusEl.textContent = 'Sin registrar';
-              statusEl.style.color = '#64748b';
-              if (btnEl) btnEl.textContent = 'Registrar cuenta';
-            }
-          } else if (resp && resp.error === 'no_session') {
-            statusEl.textContent = 'Primero entra a eminus.uv.mx';
-            statusEl.style.color = '#ef4444';
-            if (btnEl) btnEl.textContent = 'Registrar cuenta';
-          } else {
-            statusEl.textContent = 'Sin registrar';
-            statusEl.style.color = '#64748b';
-            if (btnEl) btnEl.textContent = 'Registrar cuenta';
-          }
-        });
-      } catch {}
-    }
+    // Threshold chips
     const ths = (Array.isArray(cfg.notifThresholds) && cfg.notifThresholds.length) ? [...new Set(cfg.notifThresholds.map(Number))].sort((a,b)=>b-a) : [24,6,1];
     const __epnDark2 = !!cfg.dark;
     ntfSec.querySelectorAll('.ep-notif-th').forEach(b => {
       const on = ths.includes(Number(b.dataset.th));
-      // FIX dark: chips de horas dark-aware (caché del render)
       b.style.background = on ? 'var(--ep-accent)' : (__epnDark2 ? '#1e2e4a' : '#f8fafc');
       b.style.borderColor = on ? 'var(--ep-accent)' : (__epnDark2 ? '#2a3f62' : '#e2e8f0');
       b.style.color = on ? '#fff' : (__epnDark2 ? '#cbd5e1' : '#475569');
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    const st = ntfSec.querySelector('#ep-notif-status');
-    const hint = ntfSec.querySelector('#ep-notif-hint');
-    if (st && hint) {
-      if (cfg.notifNew || Object.keys(__ep_notifTasksRead()).length) {
-        st.textContent = 'Notificaciones activas';
-        st.style.color = 'var(--ep-accent)';
-        hint.textContent = 'Chrome revisa cada 15 min y al abrir el navegador. Toca el estado de arriba para forzar una revisión ahora. Si cierras Chrome por completo no hay avisos: mantén "Continuar ejecutando aplicaciones en segundo plano" activado en chrome://settings/system.';
-      } else {
-        st.textContent = 'Notificaciones desactivadas';
-        st.style.color = '#94a3b8';
-        hint.textContent = 'Activa la campana en una tarjeta o los avisos de arriba para empezar.';
-      }
-    }
+    // Delegate to the unified paint function for WhatsApp step machine
+    __epnPaint();
   }
   // notes
   const notesSec = w.querySelector('[data-cfg-section="notes"]');

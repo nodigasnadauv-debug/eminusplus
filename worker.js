@@ -736,7 +736,7 @@ export default {
           const resp = await fetch(`${wahaUrl}/api/sendText`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
-            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `Eminus Plus: tu código de verificación es ${otp}. Caduca en 10 minutos.` }),
+            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `📚 *Eminus Plus*\n\nTu código de verificación es *${otp}*.\nCaduca en 10 minutos.\n\n_Mensaje automático de Eminus Plus_` }),
             signal: controller.signal
           });
           clearTimeout(t);

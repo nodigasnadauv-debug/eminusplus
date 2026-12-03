@@ -43,19 +43,18 @@ const checks = [
     'onNew: false'
   ]},
 
-  // dist/main.js — OR condition: either "Revisión del servidor" OR "Registrar cuenta"
+  // dist/main.js — flujo unificado de 4 pasos (D01)
   { file: 'dist/main.js', patterns: [
-    'Revisión del servidor',
-    'Registrar cuenta',
-    'Quitar registro'
-  ], orMode: true },
+    'Activar avisos',
+    'Desactivar'
+  ] },
 
   // docs/vm-scheduler.md (existence only)
   { file: 'docs/vm-scheduler.md', patterns: [] },
 
   // tools/check-waha-config.mjs — U06 strings (checker de UI; no incluye rutas de API)
   { file: 'tools/check-waha-config.mjs', patterns: [
-    'Quitar registro',
+    'Activar avisos',
     'onNew"',
     'onDue"'
   ]}

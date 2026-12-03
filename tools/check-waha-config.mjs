@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// WAHA config verification — U06 (updated for two-mode design, no programming)
+// WAHA config verification — unified flow design (D01/D02/D03)
 // Verifies dist/main.js matches the expected WAHA config shape and UI bindings.
 // Run: node tools/check-waha-config.mjs
 
@@ -39,8 +39,7 @@ function main() {
     return ok;
   }
 
-  // Check 1: EP_DEFAULT_CONFIG.waha has NEW required defaults (onNew:false, onDue:false)
-  // Legacy fields (enabled, url, key, session) may still exist but are not required by new design
+  // Check 1: EP_DEFAULT_CONFIG.waha with NEW required defaults (onNew:false, onDue:false)
   console.log('\n=== Check 1: EP_DEFAULT_CONFIG.waha new required defaults ===');
   const wahaNewDefaults = {
     "onNew:false": /waha:\s*\{[^}]*onNew\s*:\s*false/,
@@ -52,15 +51,11 @@ function main() {
     check(label, regex);
   }
 
-  // Check 2: Notification UI bindings — new design (two modes, no master toggle)
-  console.log('\n=== Check 2: Notification UI bindings (new design) ===');
+  // Check 2: Notification UI bindings — unified flow (chips + steps, no master toggle)
+  console.log('\n=== Check 2: Notification UI bindings (unified flow) ===');
 
-  // Required: data-waha-field="phone" (only phone field remains in new design)
+  // Required: data-waha-field="phone" (only phone field remains)
   check('data-waha-field="phone" exists', /data-waha-field=["']phone["']/);
-
-  // Required: data-ntf-toggle="waha.onNew" and "waha.onDue" (two modes)
-  check('data-ntf-toggle="waha.onNew" exists', /data-ntf-toggle=["']waha\.onNew["']/);
-  check('data-ntf-toggle="waha.onDue" exists', /data-ntf-toggle=["']waha\.onDue["']/);
 
   // Forbidden in UI: old master toggle waha.enabled (removed by U01)
   checkForbidden('data-ntf-toggle="waha.enabled"', /data-ntf-toggle=["']waha\.enabled["']/);
@@ -70,37 +65,45 @@ function main() {
   checkForbidden('data-waha-field="key"', /data-waha-field=["']key["']/);
   checkForbidden('data-waha-field="session"', /data-waha-field=["']session["']/);
 
-  // Check 3: Required DOM elements and text labels
-  console.log('\n=== Check 3: Required DOM elements & labels ===');
+  // Required: chip marker for the two modes
+  check('ep-wa-chip marker exists', /ep-wa-chip/);
+
+  // Check 3: Required DOM elements and step texts (unified flow)
+  console.log('\n=== Check 3: Required DOM elements & step texts (unified flow) ===');
   check('id="ep-notif-wa-status" exists', /id=["']ep-notif-wa-status["']/);
+  check('id="ep-wa-account-status" exists', /id=["']ep-wa-account-status["']/);
   check('"Enviarme el código" text exists', /Enviarme el c[oó]digo/);
   check('"Verificar" text exists', /\bVerificar\b/);
-  check('"Probar WhatsApp" text exists', /Probar WhatsApp/);
+  check('"Activar avisos" text exists', /Activar avisos/);
+  check('"Desactivar" text exists', /\bDesactivar\b/);
+  check('"Tareas nuevas" text exists', /Tareas nuevas/);
+  check('"Recordatorios" text exists', /Recordatorios/);
 
-  // Check 4: Account registration UI (may be GAP if U01/U02 not landed)
-  console.log('\n=== Check 4: Account registration UI (U01/U02) ===');
-  check('id="ep-wa-account-register" exists', /id=["']ep-wa-account-register["']/, true, true);
-  check('id="ep-wa-account-status" exists', /id=["']ep-wa-account-status["']/, true, true);
-  check('"Quitar registro" text exists', /Quitar registro/, true, true);
-
-  // Check 5: Forbidden scheduling UI (old design)
-  console.log('\n=== Check 5: Forbidden scheduling UI (old design) ===');
-  checkForbidden('data-wa-sched="time"', /data-wa-sched=["']time["']/);
+  // Check 4: Forbidden scheduling UI & legacy labels (old design)
+  console.log('\n=== Check 4: Forbidden scheduling UI & legacy labels ===');
+  checkForbidden('data-wa-sched attribute', /data-wa-sched\s*=/);
   checkForbidden('data-wa-sched="days"', /data-wa-sched=["']days["']/);
   checkForbidden('"Resumen diario" text', /Resumen diario/);
+  checkForbidden('"servidor" text in WAHA section', /data-waha-field=["']url["'][\s\S]{0,100}servidor|servidor[\s\S]{0,100}data-waha-field=["']url["']/i);
+  checkForbidden('"WAHA" visible text in WAHA section', /\bWAHA\b/);
 
-  // Check 6: Phone input format validation (F25)
-  console.log('\n=== Check 6: Phone input format (10 digits) ===');
+  // Check 5: Phone input format validation (F25)
+  console.log('\n=== Check 5: Phone input format (10 digits, numeric) ===');
   check('Phone input has maxLength="10" (or maxlength)', /(?:maxLength|maxlength)\s*=\s*["']10["']/);
   const hasInputModeNumeric = /inputMode\s*=\s*["']numeric["']/.test(content);
   const hasTypeTel = /type\s*=\s*["']tel["']/.test(content);
   check('Phone input has inputMode="numeric" or type="tel"', new RegExp(hasInputModeNumeric || hasTypeTel ? '' : 'a^'));
-  check('"10 dígitos" label/help exists in WAHA section', /10\s*d[ií]gitos/i);
+
+  // Check 6: Old design elements that MUST NOT be required (removed by D01)
+  console.log('\n=== Check 6: Old design elements removed (must be absent) ===');
+  checkForbidden('data-ntf-toggle="waha.onNew"', /data-ntf-toggle=["']waha\.onNew["']/);
+  checkForbidden('data-ntf-toggle="waha.onDue"', /data-ntf-toggle=["']waha\.onDue["']/);
+  checkForbidden('id="ep-wa-account-register"', /id=["']ep-wa-account-register["']/);
 
   // Summary
   console.log('\n=== Summary ===');
   if (gaps.length > 0) {
-    console.log(`GAPS (U01/U02 pending): ${gaps.join(', ')}`);
+    console.log(`GAPS (pending work): ${gaps.join(', ')}`);
   }
   if (allOk) {
     console.log('ALL CHECKS PASSED');

@@ -1496,10 +1496,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       try {
         const phone = String(message.phone || '').trim();
-        if (!phone) { sendResponse({ ok: false, error: 'Teléfono requerido' }); return; }
+        if (!phone) { sendResponse({ ok: false, error: 'phone_invalido', code: 'phone_invalido' }); return; }
+        // Check Eminus session first
+        const eminusToken = await chrome.storage.local.get(['ep_eminus_token']);
+        if (!eminusToken || !eminusToken.ep_eminus_token) {
+          sendResponse({ ok: false, error: 'no_session', code: 'no_session' });
+          return;
+        }
         const res = await epnWaEnroll(phone);
+        // Map relay errors to UI codes
+        if (!res.ok) {
+          const status = res.status || 0;
+          const json = res.json || {};
+          let code = 'red';
+          if (status === 401) code = 'codigo_invalido';
+          else if (status === 429) code = 'limite';
+          else if (json.numberExists === false) code = 'numero_inexistente';
+          sendResponse({ ok: false, error: json.error || 'Error en enrol', code });
+          return;
+        }
         sendResponse(res);
-      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+      } catch (e) { sendResponse({ ok: false, error: String(e), code: 'red' }); }
     })();
     return true;
   }
@@ -1508,10 +1525,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const phone = String(message.phone || '').trim();
         const code = String(message.code || '').trim();
-        if (!phone || !code) { sendResponse({ ok: false, error: 'Teléfono y código requeridos' }); return; }
+        if (!phone || !code) { sendResponse({ ok: false, error: 'phone_invalido', code: 'phone_invalido' }); return; }
+        // Check Eminus session first
+        const eminusToken = await chrome.storage.local.get(['ep_eminus_token']);
+        if (!eminusToken || !eminusToken.ep_eminus_token) {
+          sendResponse({ ok: false, error: 'no_session', code: 'no_session' });
+          return;
+        }
         const res = await epnWaVerify(phone, code);
+        // Map relay errors to UI codes
+        if (!res.ok) {
+          const status = res.status || 0;
+          const json = res.json || {};
+          let code = 'red';
+          if (status === 401) code = 'codigo_invalido';
+          else if (status === 429) code = 'limite';
+          else if (json.numberExists === false) code = 'numero_inexistente';
+          sendResponse({ ok: false, error: json.error || 'Código inválido', code });
+          return;
+        }
         sendResponse(res);
-      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+      } catch (e) { sendResponse({ ok: false, error: String(e), code: 'red' }); }
     })();
     return true;
   }
@@ -1546,22 +1580,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
-  // Estado de registro de cuenta (S05/U03)
+  // Estado de registro de cuenta (S05/U03) — devuelve step enum para UI
   if (message.action === 'epWaAccountStatus') {
     (async () => {
       try {
-        const r = await chrome.storage.local.get(['ep_waha_account_v1', 'ep_eminus_token', 'ep_waha_token_v1']);
-        const acc = r && r.ep_waha_account_v1;
-        const hasEminusToken = !!(r && r.ep_eminus_token);
-        const hasRelayToken = !!(r && r.ep_waha_token_v1);
+        const r = await chrome.storage.local.get(['ep_waha_account_v1', 'ep_eminus_token', 'ep_waha_token_v1', 'ep_waha_last_v1', 'ep_cfg']);
+        const acc = r?.ep_waha_account_v1;
+        const hasEminusToken = !!r?.ep_eminus_token;
+        const tok = r?.ep_waha_token_v1;
+        const cfg = r?.ep_cfg;
+        const WAHA_TOKEN_TTL = 30 * 24 * 3600 * 1000;
+        const hasRelayToken = !!(tok?.token && (Date.now() - (tok.ts || 0)) < WAHA_TOKEN_TTL);
         const recent = acc && (Date.now() - (acc.ts || 0)) < 48 * 3600 * 1000;
-        sendResponse({
-          registered: !!acc && recent && hasEminusToken && hasRelayToken,
-          account: acc || null,
-          hasEminusToken,
-          hasRelayToken
-        });
-      } catch (e) { sendResponse({ registered: false, account: null, error: String(e) }); }
+        const registered = !!acc && recent && hasEminusToken && hasRelayToken;
+        const phone = epnSanitizePhone(tok?.phone || cfg?.waha?.phone || '');
+        const phoneValid = !!phone;
+        const onNew = !!cfg?.waha?.onNew;
+        const onDue = !!cfg?.waha?.onDue;
+        let last = null;
+        try { const lr = await chrome.storage.local.get(['ep_waha_last_v1']); last = lr?.ep_waha_last_v1; } catch {}
+        let step = 'start';
+        if (!phoneValid) step = 'start';
+        else if (!hasRelayToken) { step = 'code'; if (!hasEminusToken) return sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last, error: 'no_session', code: 'no_session' }); }
+        else if (!registered) step = 'modos';
+        else step = 'activo';
+        sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last });
+      } catch (e) { sendResponse({ ok: false, step: 'start', phone: null, mods: { onNew: false, onDue: false }, last: null, error: String(e) }); }
     })();
     return true;
   }

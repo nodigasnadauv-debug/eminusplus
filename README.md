@@ -2,12 +2,12 @@
 
 ## Flujo para el usuario final
 
-1. **Escribir teléfono** (10 dígitos, sin lada).
-2. **"Enviarme el código"**: llega un código de 6 dígitos por WhatsApp.
-3. **"Verificar"** → elegir **"Avisar tareas nuevas"** y/o **"Avisar recordatorios"** (ambos apagados por omisión).
-4. **"Registrar cuenta"** (o **"Quitar registro"**).
+1. **Poné tu número (10 dígitos, sin lada)** → botón "Enviarme el código".
+2. **Ingresá el código de 6 dígitos que llegó por WhatsApp** → botón "Verificar".
+3. **Elegí qué querés recibir: "Tareas nuevas" y/o "Recordatorios" (chips, ambos apagados por omisión)** → botón "Activar avisos".
+4. **Listo: avisos activos** → desde ahí "Desactivar" (para quitar los avisos) o "Probar".
 
-> La extensión funciona con la PC apagada. Referencia para el operador: `docs/deploy-runbook.md`.
+> Referencia para el operador: `docs/deploy-runbook.md`.
 
 ## Acceso al panel/QR (solo operador)
 
