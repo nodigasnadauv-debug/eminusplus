@@ -701,7 +701,7 @@ export default {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
         const body = await req.json().catch(() => ({}));
-        const urlStr = String(body.url || '').trim();
+        const urlStr = String(body.url || '').trim().replace(/^"+|"+$/g, '');
         if (!urlStr.startsWith('https://')) {
           return new Response(JSON.stringify({ ok: false, error: 'URL debe empezar con https://' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         }
@@ -730,7 +730,8 @@ export default {
         if (!doc || !doc.url) {
           return new Response(JSON.stringify({ ok: false, error: 'URL de túnel no configurada' }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        return new Response(JSON.stringify({ ok: true, url: doc.url, updatedAt: doc.updatedAt || null }), { headers: { ...cors, "Content-Type": "application/json" } });
+        const cleanUrl = String(doc.url || '').replace(/^"+|"+$/g, '').trim();
+        return new Response(JSON.stringify({ ok: true, url: cleanUrl, updatedAt: doc.updatedAt || null }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }

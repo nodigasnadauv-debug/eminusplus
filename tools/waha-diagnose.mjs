@@ -52,6 +52,7 @@ const RELAY_URL = (values.relay || process.env.RELAY_URL || ENV_DEFAULTS.relayUr
 const VM_KEY = values.vmkey || process.env.VM_KEY || ENV_DEFAULTS.vmKey;
 
 const TIMEOUT_MS = 8000;
+const ORIGIN = 'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf';
 
 async function fetchWithTimeout(url, options = {}) {
   const controller = new AbortController();
@@ -178,7 +179,7 @@ async function main() {
   logStep('5/6', `Cerebro → ${RELAY_URL}/api/wa/tunnel-url`);
   try {
     const tunnelRes = await fetchWithTimeout(`${RELAY_URL}/api/wa/tunnel-url`, {
-      headers: { 'X-VM-Key': VM_KEY }
+      headers: { 'X-VM-Key': VM_KEY, 'Origin': ORIGIN }
     });
     if (!tunnelRes.ok) {
       logGap(`Relay /api/wa/tunnel-url HTTP ${tunnelRes.status} — no se pudo validar URL`);
