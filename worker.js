@@ -658,7 +658,12 @@ export default {
         }
         const phones = await upSMembers(env, 'wa:accts');
         const snapshot = await upGet(env, 'wa:lastcycle');
-        const log = snapshot?.result || null;
+        let log = null;
+        if (snapshot && snapshot.result != null) {
+          const raw = snapshot.result;
+          if (typeof raw === 'string') { try { log = JSON.parse(raw); } catch { log = null; } }
+          else log = raw;
+        }
         const lastCycle = log?.result?.[0] || null;
         return new Response(JSON.stringify({
           ok: true,
