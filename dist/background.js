@@ -1564,9 +1564,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'epWaRegisterAccount') {
     (async () => {
       try {
+        // 1) Exige ep_waha_token_v1 (usuario verificado 30 días)
+        const tok = await epnWahaTokenGet();
+        if (!tok || !tok.token) {
+          return sendResponse({ ok: false, error: 'sin verificar', code: 'relink' });
+        }
+        // 2) Eminus token debe existir (sesión Eminus activa)
+        const eminusTokenData = await chrome.storage.local.get(['ep_eminus_token']);
+        if (!eminusTokenData || !eminusTokenData.ep_eminus_token) {
+          return sendResponse({ ok: false, error: 'no_session', code: 'no_session' });
+        }
+        // 3) Push real — epnPushAccount ya usa epnRelayPost con X-EP-Token y timeout 10s
         const res = await epnPushAccount();
+        // Mapea códigos de error accionables
+        if (!res.ok) {
+          const status = res.status || 0;
+          let code = 'error';
+          if (status === 0) code = 'red';           // red / timeout / abort
+          else if (status === 401) code = 'relink'; // token relay expirado/revocado
+          else if (status === 429) code = 'limite';
+          // otros status: code='error' con mensaje del relay
+          return sendResponse({ ok: false, error: res.json?.error || res.error || 'Error en registro', code });
+        }
         sendResponse(res);
-      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+      } catch (e) {
+        sendResponse({ ok: false, error: String(e), code: 'red' });
+      }
     })();
     return true;
   }
@@ -1818,12 +1841,13 @@ async function epnWaSend(kind, items) {
 // Recopila payload para registro de cuenta WAHA en relay
 // phone: JID canónico 521+10 (reusa epnSanitizePhone)
 // eminusToken: string del token desde chrome.storage.local 'ep_eminus_token' (campo .t o string directo)
-// schedule: desde settings waha.schedule
+// schedule: desde settings waha.schedule (FRESCO, no copia stale)
 // reminders: desde 'ep_notif_tasks_v1' -> array de {idActividad, thresholdHours: 24, mode: 'due'}
-// onNew/onDue: booleanos desde settings.waha
+// onNew/onDue: booleanos desde settings.waha (FRESCOS)
+// SI FALTA ep_eminus_token -> devuelve {ok:false, code:'no_session'}
 async function epnCollectAccountPayload(phone) {
   const cleanPhone = epnSanitizePhone(phone);
-  if (!cleanPhone) return { ok: false, error: 'Teléfono inválido' };
+  if (!cleanPhone) return { ok: false, error: 'Teléfono inválido', code: 'phone_invalido' };
 
   // Eminus token: enviar como STRING (worker espera String(body.eminusToken||'').trim())
   let eminusToken = '';
@@ -1833,16 +1857,15 @@ async function epnCollectAccountPayload(phone) {
     if (t && t.t) eminusToken = String(t.t);
     else if (typeof t === 'string' && t) eminusToken = t;
   } catch {}
-  if (!eminusToken) return { ok: false, error: 'sin sesión de Eminus (entra a eminus.uv.mx)' };
+  if (!eminusToken) return { ok: false, error: 'sin sesión de Eminus (entra a eminus.uv.mx)', code: 'no_session' };
 
-  // Schedule desde settings waha
+  // Lee settings FRESCOS desde storage (no usar estado en memoria)
   const settings = await epnReadSettings();
   const schedule = settings?.waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
   const onNew = !!(settings?.waha?.onNew);
   const onDue = !!(settings?.waha?.onDue);
 
   // Reminders desde ep_notif_tasks_v1: cada campana activa -> {idActividad, thresholdHours: 24, mode: 'due'}
-  // El almacenamiento guarda solo { [idActividad]: true }; no hay umbral por tarea, usamos 24h por defecto
   let reminders = [];
   try {
     const r = await chrome.storage.local.get(['ep_notif_tasks_v1']);
@@ -1862,48 +1885,35 @@ async function epnCollectAccountPayload(phone) {
 // Push de cuenta al relay: POST RELAY_URL_INTERNO + '/api/wa/account'
 // Header X-EP-Token (token del usuario relay), payload del helper arriba
 // Guarda resultado en ep_waha_account_v1; devuelve {ok,...}
+// NO lanza excepciones: try/catch con respuesta mapeada
 async function epnPushAccount() {
   try {
     const tok = await epnWahaTokenGet();
-    if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)' };
+    if (!tok || !tok.token) return { ok: false, status: 401, error: 'sin token relay (vincula WhatsApp primero)', code: 'relink' };
 
     const payload = await epnCollectAccountPayload(tok.phone);
-    if (!payload.ok) return payload;
+    if (!payload.ok) return { ok: false, status: payload.code === 'no_session' ? 401 : 400, error: payload.error, code: payload.code || 'error' };
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    // Usa epnRelayPost que ya incluye X-EP-Token y timeout 10s
+    const res = await epnRelayPost(RELAY_ACCOUNT_PATH, payload, tok.token);
+    // Persistir último registro de cuenta
     try {
-      const res = await fetch(RELAY_URL_INTERNO + RELAY_ACCOUNT_PATH, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-EP-Token': tok.token
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal
+      await chrome.storage.local.set({
+        ep_waha_account_v1: { ts: Date.now(), ok: res.ok, error: res.error || res.json?.error || null, phone: payload.phone }
       });
-      clearTimeout(timeout);
-      const json = await res.json().catch(() => ({}));
-      const result = { ok: res.ok, status: res.status, json };
-      // Persistir último registro de cuenta
-      try {
-        await chrome.storage.local.set({
-          ep_waha_account_v1: { ts: Date.now(), ok: result.ok, error: result.error || null, phone: payload.phone }
-        });
-      } catch {}
-      return result;
-    } catch (e) {
-      clearTimeout(timeout);
-      const result = { ok: false, error: String(e) };
-      try {
-        await chrome.storage.local.set({
-          ep_waha_account_v1: { ts: Date.now(), ok: false, error: result.error, phone: payload?.phone || null }
-        });
-      } catch {}
-      return result;
+    } catch {}
+    // Mapea código de error accionable si falló
+    if (!res.ok) {
+      const status = res.status || 0;
+      let code = 'error';
+      if (status === 0) code = 'red';
+      else if (status === 401) code = 'relink';
+      else if (status === 429) code = 'limite';
+      return { ok: false, status: res.status, error: res.json?.error || res.error || 'Error en registro', code };
     }
+    return { ok: true, status: res.status, json: res.json };
   } catch (e) {
-    return { ok: false, error: String(e) };
+    return { ok: false, status: 0, error: String(e), code: 'red' };
   }
 }
 

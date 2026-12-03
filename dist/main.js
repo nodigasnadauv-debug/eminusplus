@@ -12688,7 +12688,7 @@ function renderEpConfigSections(w){
       return 'activo';
     };
 
-    // Pinta un paso dentro de la tarjeta con cross-fade
+    // Pinta un paso dentro de la tarjeta con cross-fade — BUG 2 FIX: preservar scroll
     const __epnPaintStep = (ntfSec, step, cfg, accountResp) => {
       const card = ntfSec.querySelector('#ep-wa-step-card');
       const statusEl = ntfSec.querySelector('#ep-notif-wa-status');
@@ -12702,6 +12702,10 @@ function renderEpConfigSections(w){
       const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
       const onNew = !!w.onNew;
       const onDue = !!w.onDue;
+
+      // BUG 2: preservar posición de scroll del contenedor scrolleable (widget o window)
+      const scrollContainer = ntfSec.closest('.ep-config-widget') || window;
+      const scrollTopBefore = scrollContainer === window ? window.scrollY : scrollContainer.scrollTop;
 
       // Cross-fade: saliente fade-out, entrante fade-in. Respetar prefers-reduced-motion.
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -12720,10 +12724,26 @@ function renderEpConfigSections(w){
           outgoing.style.transition = outTrans;
           outgoing.style.opacity = '0';
           if (hasTransform) outgoing.style.transform = 'translateY(-4px)';
-          setTimeout(() => { outgoing.remove(); card.appendChild(incoming); requestAnimationFrame(() => { incoming.style.opacity = '1'; if (hasTransform) incoming.style.transform = 'translateY(0)'; }); }, slideDur);
+          setTimeout(() => {
+            outgoing.remove();
+            card.appendChild(incoming);
+            requestAnimationFrame(() => {
+              incoming.style.opacity = '1';
+              if (hasTransform) incoming.style.transform = 'translateY(0)';
+              // BUG 2: restaurar scroll después del repintado
+              if (scrollContainer === window) window.scrollTo(0, scrollTopBefore);
+              else scrollContainer.scrollTop = scrollTopBefore;
+            });
+          }, slideDur);
         } else {
           card.appendChild(incoming);
-          requestAnimationFrame(() => { incoming.style.opacity = '1'; if (hasTransform) incoming.style.transform = 'translateY(0)'; });
+          requestAnimationFrame(() => {
+            incoming.style.opacity = '1';
+            if (hasTransform) incoming.style.transform = 'translateY(0)';
+            // BUG 2: restaurar scroll después del repintado
+            if (scrollContainer === window) window.scrollTo(0, scrollTopBefore);
+            else scrollContainer.scrollTop = scrollTopBefore;
+          });
         }
       };
 
@@ -12888,32 +12908,57 @@ function renderEpConfigSections(w){
         });
       }
 
-      // Mode chips (modos step)
+      // Mode chips (modos step) — BUG 1 FIX: toggle sin repintado completo, BUG 2 FIX: preservar scroll
       newStepEl.querySelectorAll('.ep-wa-chip').forEach(chip => {
         chip.addEventListener('click', () => {
           const mode = chip.dataset.mode; // 'onNew' or 'onDue'
           const cur = loadEpConfig();
           if (!cur.waha) cur.waha = {};
-          cur.waha[mode] = !cur.waha[mode];
+          const nextVal = !cur.waha[mode];
+          cur.waha[mode] = nextVal;
           saveEpConfig(cur);
-          __epnPaint();
+
+          // BUG 1: actualizar SOLO este chip (aria-pressed + estilo) sin repintar toda la sección
+          const isDark = !!cur.dark;
+          const accent = 'var(--ep-accent)';
+          const chipActiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${accent}; background:${isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)'}; color:${accent}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+          const chipInactiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${isDark ? '#334155' : '#e2e8f0'}; background:transparent; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+          chip.style.cssText = nextVal ? chipActiveStyle : chipInactiveStyle;
+          chip.setAttribute('aria-pressed', String(nextVal));
           try{ navigator.vibrate?.(10); }catch{}
         });
       });
 
-      // Register account (modos step)
+      // Register account (modos step) — BUG 3 FIX: error real + payload con modos guardados + debug
       const regBtn = newStepEl.querySelector('#ep-wa-register-account');
       if (regBtn) {
         regBtn.addEventListener('click', () => {
+          const curCfg = loadEpConfig();
+          const payload = {
+            action: 'epWaRegisterAccount',
+            onNew: !!curCfg.waha?.onNew,
+            onDue: !!curCfg.waha?.onDue
+          };
           regBtn.disabled = true; regBtn.textContent = 'Activando...';
-          chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+          chrome.runtime.sendMessage(payload, (resp) => {
             void chrome.runtime.lastError;
+            // debug silencioso permanente para diagnóstico
+            try{ console.debug('[EP] epWaRegisterAccount resp:', JSON.stringify(resp)); }catch{}
             regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
             if (resp && resp.ok) {
               setStatus('Avisos activados', 'ok');
               __epnPaint(); // will transition to 'activo'
-            } else if (resp && resp.error === 'no_session') {
-              setStatus('Primero entra a eminus.uv.mx', 'error');
+            } else if (resp && resp.error) {
+              const err = resp.error;
+              let msg = 'No se pudo, intentá de nuevo';
+              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
+              else if (err === 'codigo_invalido') msg = 'Ese código no es, pedí otro';
+              else if (err === 'numero_inexistente') msg = 'Ese número no tiene WhatsApp';
+              else if (err === 'phone_invalido') msg = 'Revisá el número';
+              else if (err === 'limite') msg = 'Esperá un rato y probá de nuevo';
+              else if (err === 'relink') msg = 'Volvé a verificar tu número';
+              else if (err === 'red') msg = 'Revisá tu conexión';
+              setStatus(msg, 'error');
             } else {
               setStatus('No se pudo, intentá de nuevo', 'error');
             }
@@ -12922,19 +12967,26 @@ function renderEpConfigSections(w){
         });
       }
 
-      // Unregister (activo step)
+      // Unregister (activo step) — BUG 3 FIX: error real + debug
       const unregBtn = newStepEl.querySelector('#ep-wa-unregister');
       if (unregBtn) {
         unregBtn.addEventListener('click', () => {
           unregBtn.disabled = true; unregBtn.textContent = 'Desactivando...';
           chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
             void chrome.runtime.lastError;
+            // debug silencioso permanente para diagnóstico
+            try{ console.debug('[EP] epWaUnregisterAccount resp:', JSON.stringify(resp)); }catch{}
             unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
             if (resp && resp.ok) {
               setStatus('Avisos desactivados', 'ok');
               __epnPaint(); // will transition to 'modos'
-            } else if (resp && resp.error === 'no_session') {
-              setStatus('Primero entra a eminus.uv.mx', 'error');
+            } else if (resp && resp.error) {
+              const err = resp.error;
+              let msg = 'No se pudo, intentá de nuevo';
+              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
+              else if (err === 'limite') msg = 'Esperá un rato y probá de nuevo';
+              else if (err === 'red') msg = 'Revisá tu conexión';
+              setStatus(msg, 'error');
             } else {
               setStatus('No se pudo, intentá de nuevo', 'error');
             }
