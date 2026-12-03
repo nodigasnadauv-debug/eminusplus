@@ -635,6 +635,7 @@ export default {
         const results = Array.isArray(body.results) ? body.results : [];
         const logEntry = { ts: Date.now(), results };
         await upLPush(env, 'wa:log', logEntry);
+        await upSet(env, 'wa:lastcycle', logEntry); // snapshot legible con GET para /api/wa/state
         await upLTrim(env, 'wa:log', 0, 49);
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
@@ -656,7 +657,8 @@ export default {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
         const phones = await upSMembers(env, 'wa:accts');
-        const log = await upGet(env, 'wa:log');
+        const snapshot = await upGet(env, 'wa:lastcycle');
+        const log = snapshot?.result || null;
         const lastCycle = log?.result?.[0] || null;
         return new Response(JSON.stringify({
           ok: true,
