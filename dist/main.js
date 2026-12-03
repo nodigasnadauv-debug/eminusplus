@@ -12805,6 +12805,7 @@ function renderEpConfigSections(w){
             <div style="font-size:12px; color:${muted};">${summary}</div>
             <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
             <button class="ep-config-btn" id="ep-notif-wa-test" style="${primaryBtnStyle}">Probar</button>
+            <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>
           </div>`;
       }
       paintNew(html);
@@ -12901,12 +12902,12 @@ function renderEpConfigSections(w){
         });
       }
 
-      // Back to phone (code step)
+      // Back to phone (code step) — limpia phone, session, enabled y repinta a 'start'
       const backBtn = newStepEl.querySelector('#ep-wa-back-phone');
       if (backBtn) {
         backBtn.addEventListener('click', () => {
           const cur = loadEpConfig();
-          if (cur.waha) { cur.waha.session = ''; cur.waha.enabled = false; }
+          if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
           saveEpConfig(cur);
           __epnPaint();
           try{ navigator.vibrate?.(10); }catch{}
@@ -13047,6 +13048,25 @@ function renderEpConfigSections(w){
             if (wa && wa.ok) setStatus('WhatsApp: enviado OK', 'ok');
             else if (wa && wa.ok === false) setStatus('WhatsApp: error ' + (wa.error || 'desconocido'), 'error');
             else setStatus('WhatsApp: no configurado', 'neutral');
+            try{ navigator.vibrate?.(10); }catch{}
+          });
+        });
+      }
+
+      // Cambiar número (activo step) — limpia phone, session, enabled, llama unregister y repinta a 'start'
+      const changePhoneBtn = newStepEl.querySelector('#ep-wa-change-phone');
+      if (changePhoneBtn) {
+        changePhoneBtn.addEventListener('click', () => {
+          changePhoneBtn.disabled = true; changePhoneBtn.textContent = 'Cambiando...';
+          // 1) unregister account en backend
+          chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
+            void chrome.runtime.lastError;
+            // 2) limpiar config local (phone, session, enabled) aunque falle el unregister
+            const cur = loadEpConfig();
+            if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
+            saveEpConfig(cur);
+            changePhoneBtn.disabled = false; changePhoneBtn.textContent = 'Cambiar número';
+            __epnPaint();
             try{ navigator.vibrate?.(10); }catch{}
           });
         });
