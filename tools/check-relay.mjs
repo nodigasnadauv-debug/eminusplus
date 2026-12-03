@@ -26,11 +26,11 @@ function pass(msg) { console.log(`✅ PASS: ${msg}`); ok++; }
 function flunk(msg) { console.log(`❌ FAIL: ${msg}`); fail++; }
 function gap(msg) { console.log(`⚠️  GAP: ${msg}`); gaps.push(msg); }
 
-// 1. worker.js contiene las 4 rutas: '/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status'
-const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status'];
+// 1. worker.js contiene las rutas: enroll, verify, send, status, reminder, reminder-del, reminders
+const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status', '/api/wa/reminder', '/api/wa/reminder-del', '/api/wa/reminders'];
 for (const r of requiredRoutes) {
   if (worker.includes(r)) pass(`worker.js tiene ruta ${r}`);
-  else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03 en vuelo)`);
+  else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03/H01 en vuelo)`);
 }
 
 // 2. worker.js lee env.WAHA_API_KEY, env.WAHA_URL, env.WAHA_RELAY_SECRET
@@ -167,10 +167,16 @@ const bgRefs = [
   { key: 'epnWaVerify', label: 'epnWaVerify' },
   { key: 'epnWaSend', label: 'epnWaSend' },
   { key: 'ep_waha_token_v1', label: "'ep_waha_token_v1'" },
+  { key: 'epnReminderCreate', label: 'epnReminderCreate' },
+  { key: 'epnReminderDelete', label: 'epnReminderDelete' },
+  { key: 'epnReminderList', label: 'epnReminderList' },
+  { key: 'epWaReminderCreate', label: 'epWaReminderCreate handler' },
+  { key: 'epWaReminderDelete', label: 'epWaReminderDelete handler' },
+  { key: 'epWaReminderList', label: 'epWaReminderList handler' },
 ];
 for (const ref of bgRefs) {
   if (bg.includes(ref.key)) pass(`dist/background.js referencia ${ref.label}`);
-  else gap(`dist/background.js NO referencia ${ref.label} (G01/G02/G03 en vuelo)`);
+  else gap(`dist/background.js NO referencia ${ref.label} (G01/G02/G03/H01 en vuelo)`);
 }
 
 // 6. dist/background.js: WAHA_KEY_INTERNO NO debe aparecer DENTRO de las funciones nuevas epnWa*
@@ -264,10 +270,48 @@ if (sendRouteCode) {
   gap('worker.js no tiene ruta /api/wa/send detectable (T01 en vuelo)');
 }
 
+// 10. worker.js reminder-create: valida text requerido + 400
+const reminderCreateRoute = extractRouteHandler(worker, '/api/wa/reminder');
+if (reminderCreateRoute) {
+  const hasTextCheck = /text\s*[!?=]\s*0|!text\.length|text.*requerido/.test(reminderCreateRoute);
+  const has400 = /400/.test(reminderCreateRoute);
+  if (hasTextCheck && has400) pass('worker.js /api/wa/reminder valida text requerido + 400');
+  else gap('worker.js /api/wa/reminder NO valida text requerido + 400 (H01)');
+} else {
+  gap('worker.js no tiene ruta /api/wa/reminder detectable (H01)');
+}
+
+// 11. worker.js reminder-del: valida id requerido + 400
+const reminderDelRoute = extractRouteHandler(worker, '/api/wa/reminder-del');
+if (reminderDelRoute) {
+  const hasIdCheck = /id\s*[!?=]\s*0|!id\.length|id.*requerido/.test(reminderDelRoute);
+  const has400 = /400/.test(reminderDelRoute);
+  if (hasIdCheck && has400) pass('worker.js /api/wa/reminder-del valida id requerido + 400');
+  else gap('worker.js /api/wa/reminder-del NO valida id requerido + 400 (H01)');
+} else {
+  gap('worker.js no tiene ruta /api/wa/reminder-del detectable (H01)');
+}
+
+// 12. main.js tiene UI de recordatorios (inputs + botones + lista)
+const main = read(path.join(ROOT, 'dist', 'main.js'));
+const mainReminderUI = [
+  'ep-reminder-create',
+  'ep-reminder-del',
+  'ep-reminder-time',
+  'ep-reminder-days',
+  'ep-reminder-text',
+  'Crear recordatorio',
+  'Eliminar'
+];
+for (const s of mainReminderUI) {
+  if (main.includes(s)) pass(`dist/main.js tiene UI recordatorios: "${s}"`);
+  else gap(`dist/main.js NO tiene UI recordatorios: "${s}" (H01)`);
+}
+
 console.log(`\n--- Resumen ---`);
 console.log(`OK: ${ok}  |  FAIL: ${fail}  |  GAPS: ${gaps.length}`);
 if (gaps.length) {
-  console.log(`Gaps (esperados si G01-G03/T01 en vuelo):`);
+  console.log(`Gaps (esperados si G01-G03/T01/H01 en vuelo):`);
   gaps.forEach(g => console.log(`  - ${g}`));
 }
 

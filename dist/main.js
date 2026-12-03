@@ -12115,6 +12115,85 @@ if(!window.__epWaDelegationBound){
       __epWaHandleChipClick(chip, chip.dataset.mode);
       return;
     }
+
+    // Recordatorios: crear
+    const remCreateBtn = target.closest('.ep-reminder-create');
+    if (remCreateBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+      const timeInput = ntfSec?.querySelector('.ep-reminder-time');
+      const daysInput = ntfSec?.querySelector('.ep-reminder-days');
+      const textInput = ntfSec?.querySelector('.ep-reminder-text');
+      const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
+      const setStatus = (msg, type) => {
+        if (!statusEl) return;
+        const errorColor = '#ef4444', okColor = 'var(--ep-accent)', muted = isDark ? '#94a3b8' : '#64748b';
+        statusEl.textContent = msg;
+        statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
+      };
+      if (!timeInput || !daysInput || !textInput) { setStatus('Error: campos no encontrados', 'error'); return; }
+      const time = timeInput.value.trim();
+      const days = daysInput.value.trim();
+      const text = textInput.value.trim();
+      if (!/^\d{2}:\d{2}$/.test(time)) { setStatus('Hora inválida (usa HH:MM)', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+      if (!days) { setStatus('Días requeridos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+      if (!text) { setStatus('Texto requerido', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+      remCreateBtn.disabled = true; remCreateBtn.textContent = 'Creando...';
+      chrome.runtime.sendMessage({ action: 'epWaReminderCreate', time, days, text }, (resp) => {
+        void chrome.runtime.lastError;
+        remCreateBtn.disabled = false; remCreateBtn.textContent = 'Crear recordatorio';
+        if (resp && resp.ok) {
+          setStatus('Recordatorio creado', 'ok');
+          timeInput.value = ''; textInput.value = '';
+          // Recargar lista local y repintar
+          __epnPaint();
+        } else {
+          const err = resp?.error || 'Error desconocido';
+          let msg = 'No se pudo crear';
+          if (err === 'relink') msg = 'Volvé a verificar tu WhatsApp';
+          else if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
+          else msg = 'Error: ' + err;
+          setStatus(msg, 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      return;
+    }
+
+    // Recordatorios: eliminar
+    const remDelBtn = target.closest('.ep-reminder-del');
+    if (remDelBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const remId = remDelBtn.dataset.remId;
+      if (!remId) return;
+      const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+      const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
+      const setStatus = (msg, type) => {
+        if (!statusEl) return;
+        const errorColor = '#ef4444', okColor = 'var(--ep-accent)', muted = isDark ? '#94a3b8' : '#64748b';
+        statusEl.textContent = msg;
+        statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
+      };
+      remDelBtn.disabled = true; remDelBtn.textContent = '...';
+      chrome.runtime.sendMessage({ action: 'epWaReminderDelete', id: remId }, (resp) => {
+        void chrome.runtime.lastError;
+        remDelBtn.disabled = false; remDelBtn.textContent = 'Eliminar';
+        if (resp && resp.ok) {
+          setStatus('Recordatorio eliminado', 'ok');
+          __epnPaint();
+        } else {
+          const err = resp?.error || 'Error desconocido';
+          let msg = 'No se pudo eliminar';
+          if (err === 'relink') msg = 'Volvé a verificar tu WhatsApp';
+          else msg = 'Error: ' + err;
+          setStatus(msg, 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      return;
+    }
   }, true);
 
   // G01: delegación de input/change/blur para inputs que se repintan (teléfono y OTP)
@@ -12297,6 +12376,26 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     if (onNew) parts.push('Tareas nuevas');
     if (onDue) parts.push('Recordatorios');
     const summary = parts.length ? parts.join(' y ') + ` · ${phoneDisplay}` : `Sin avisos · ${phoneDisplay}`;
+
+    // Cargar recordatorios locales (cfg.waha.reminders) para pintar la lista al instante
+    const localReminders = (w && Array.isArray(w.reminders)) ? w.reminders : [];
+    let remindersHtml = '';
+    if (localReminders.length) {
+      remindersHtml = `
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
+          <div style="font-size:12px; font-weight:600; color:#0f172a;">Recordatorios guardados</div>
+          ${localReminders.map((r, i) => `
+            <div style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:8px; background:${isDark ? '#1e2e4a' : '#f8fafc'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:12px; font-weight:600; color:${isDark ? '#e2e8f0' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${r.titulo || r.text}</div>
+                <div style="font-size:11px; color:${muted};">Todos los días ${r.days === '1,2,3,4,5,6,0' ? '(diario)' : r.days} · ${r.time}</div>
+              </div>
+              <button class="ep-config-btn ep-reminder-del" data-rem-id="${r.id}" style="padding:6px 10px; border:none; border-radius:6px; background:transparent; color:#ef4444; font-size:11px; font-weight:600; cursor:pointer;">Eliminar</button>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">✓ Avisos activos</span>
@@ -12311,6 +12410,32 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           </button>
         </div>
         <div id="ep-wa-summary" style="font-size:12px; color:${muted}; text-align:center;">${summary}</div>
+
+        <!-- Crear recordatorio -->
+        <div style="display:flex; flex-direction:column; gap:10px; padding-top:6px; border-top:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+          <div style="font-size:12px; font-weight:600; color:#0f172a;">Crear recordatorio</div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; gap:8px; align-items:flex-end;">
+              <div style="flex:1;">
+                <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Hora (HH:MM, zona México)</div>
+                <input type="time" class="ep-config-input ep-reminder-time" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; font-family:monospace; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
+              </div>
+              <div style="flex:1;">
+                <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Días (ej: 1,2,3,4,5)</div>
+                <input type="text" class="ep-config-input ep-reminder-days" value="1,2,3,4,5" placeholder="1,2,3,4,5" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; font-family:monospace; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Texto del recordatorio (ej: Entregar tarea de Cálculo)</div>
+              <input type="text" class="ep-config-input ep-reminder-text" placeholder="Ej: Entregar tarea de Cálculo" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
+            </div>
+            <button class="ep-config-btn ep-reminder-create" style="${primaryBtnStyle}">Crear recordatorio</button>
+          </div>
+        </div>
+
+        <!-- Lista de recordatorios guardados -->
+        ${remindersHtml}
+
         <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
         <button class="ep-config-btn" id="ep-notif-wa-test" style="${primaryBtnStyle}">Probar</button>
         <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>

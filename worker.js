@@ -258,6 +258,15 @@ function formatVence(fechaTermino, tz = 'America/Mexico_City') {
   const dayName = dayNames[due.getDay()];
   return `${dayName} ${due.getDate()} ${due.toLocaleString('es-MX', { month: 'short', timeZone: tz })}, ${timeStr}`;
 }
+
+// Hash rápido para id de recordatorio
+function reminderId(phone, time, text) {
+  let h = 0;
+  const s = phone + '|' + time + '|' + text;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16).slice(0, 8);
+}
+
 // Groq: único proveedor de IA. Requiere secret GROQ_API_KEY.
 async function callGroq(env, prompt, isQA) {
   if (!env.GROQ_API_KEY) return { err: "no-groq-key" };
@@ -353,7 +362,7 @@ export default {
       const diag = {
         ok: true,
         service: "eminus-uvplus-ai",
-        version: "3.13.3",
+        version: "3.13.4",
         timestamp: new Date().toISOString(),
         env: {
           GROQ_API_KEY: env.GROQ_API_KEY ? `SET (${env.GROQ_API_KEY.slice(0,8)}...)` : "MISSING ❌",
@@ -377,7 +386,10 @@ export default {
           "/api/description": "POST - Alias summarize",
           "/api/suggest": "POST - Buzón sugerencias → Discord (rate-limit 5/h/IP)",
           "/api/miuv/*": "GET/POST - Proxy a dsiapes.uv.mx (anti-CORS, session check)",
-          "/api/unlock": "GET - Entrega EP_URL_KEY solo a extension oficial"
+          "/api/unlock": "GET - Entrega EP_URL_KEY solo a extension oficial",
+          "/api/wa/reminder": "POST - Crear recordatorio puro (phone, time, days, text)",
+          "/api/wa/reminder-del": "POST - Eliminar recordatorio",
+          "/api/wa/reminders": "GET - Listar recordatorios (X-EP-Token)"
         },
         rateLimits: {
           suggest: "5/hora por IP, 60s entre envíos, honeypot, timestamp ±2min",
@@ -498,6 +510,94 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
+    // WA Relay — Reminder Create: POST /api/wa/reminder (bajo candado EXT_ID)
+    if (url.pathname === "/api/wa/reminder" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const token = String(body.token || '').trim(); // X-EP-Token (identifica el phone)
+        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const timeRaw = String(body.time || '').trim();
+        const tm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(timeRaw);
+        if (!tm) return new Response(JSON.stringify({ ok: false, error: 'hora inválida (HH:MM 00:00-23:59)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const time = String(tm[1]).padStart(2, '0') + ':' + String(tm[2]).padStart(2, '0');
+
+        const daysRaw = String(body.days || '').trim();
+        const dayVals = daysRaw.split(',').map(s => s.trim()).filter(Boolean).map(Number);
+        if (!dayVals.length || dayVals.some(d => !Number.isInteger(d) || d < 0 || d > 6)) return new Response(JSON.stringify({ ok: false, error: 'días inválidos (0-6 separados por comas)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const days = [...new Set(dayVals)].sort((a, b) => a - b).join(',');
+        const text = String(body.text || '').trim();
+        if (!text) return new Response(JSON.stringify({ ok: false, error: 'text requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const titulo = body.titulo ? String(body.titulo).trim() : '';
+        const curso = body.curso ? String(body.curso).trim() : '';
+
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+
+        const id = reminderId(phone, time, text);
+        const key = `wa:rem:${phone}:${id}`;
+        const rem = { id, time, days, text, titulo, curso, createdAt: Date.now() };
+        await upSet(env, key, rem);
+        await upSAdd(env, `wa:rem:${phone}`, id);
+
+        return new Response(JSON.stringify({ ok: true, id }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Reminder Delete: POST /api/wa/reminder-del (bajo candado EXT_ID)
+    if (url.pathname === "/api/wa/reminder-del" && req.method === "POST") {
+      try {
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const token = String(body.token || '').trim();
+        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const id = String(body.id || '').trim();
+        if (!id) return new Response(JSON.stringify({ ok: false, error: 'id requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+
+        await upDel(env, `wa:rem:${phone}:${id}`);
+        await upSRem(env, `wa:rem:${phone}`, id);
+
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — List Reminders: GET /api/wa/reminders?phone= (X-EP-Token deriva phone)
+    if (url.pathname === "/api/wa/reminders" && req.method === "GET") {
+      try {
+        const token = req.headers.get('X-EP-Token') || '';
+        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const payload = await verifyToken(secret, token);
+        if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const phone = payload.phone;
+
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+
+        const ids = await upSMembers(env, `wa:rem:${phone}`);
+        const reminders = [];
+        for (const id of ids) {
+          const rem = await upGet(env, `wa:rem:${phone}:${id}`);
+          if (rem) reminders.push(rem);
+        }
+        return new Response(JSON.stringify({ ok: true, reminders }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
     // WA Relay — Cycle: ejecutado por VM con X-VM-Key
     if (url.pathname === "/api/wa/cycle" && req.method === "POST") {
       try {
@@ -585,7 +685,7 @@ export default {
           if (newActivities.length) {
             await upSAdd(env, `wa:seen:${phone}`, ...newActivities.map(a => a.key));
           }
-          // Evaluar RECORDATORIOS (solo si onDue === true)
+          // Evaluar RECORDATORIOS de Eminus (solo si onDue === true)
           if (onDue) {
             for (const rem of reminders) {
               const { idActividad, thresholdHours = 24, mode = 'due' } = rem;
@@ -640,6 +740,28 @@ export default {
                 }
               }
             }
+          }
+          // Evaluar RECORDATORIOS PUROS (sin token de Eminus, solo número+hora+días+texto)
+          // Estos NO tocan wa:seen ni el token de Eminus
+          const remIds = await upSMembers(env, `wa:rem:${phone}`);
+          for (const remId of remIds) {
+            const rem = await upGet(env, `wa:rem:${phone}:${remId}`);
+            if (!rem) continue;
+            const { time, days, text, titulo, curso } = rem;
+            // Verificar día de la semana (0=dom, 1=lun...6=sáb)
+            const nowMX = new Date(now);
+            const todayIdx = nowMX.getDay(); // 0-6
+            const allowedDays = String(days).split(',').map(d => parseInt(d.trim(), 10)).filter(d => d >= 0 && d <= 6);
+            if (!allowedDays.includes(todayIdx)) continue;
+            // Verificar hora exacta (HH:MM en zona México)
+            const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
+            if (mxTime !== time) continue;
+            // Evitar repetir en el mismo día
+            const firedKey = `wa:remfired:${phone}:${remId}:${nowMX.toISOString().slice(0,10).replace(/-/g, '')}`;
+            const alreadyFired = await upGet(env, firedKey);
+            if (alreadyFired) continue;
+            await upSet(env, firedKey, { firedAt: now });
+            queue.push({ phone, kind: 'due', items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }] });
           }
           // Eventos: actividades nuevas (solo si onNew === true)
           if (onNew && newActivities.length) {

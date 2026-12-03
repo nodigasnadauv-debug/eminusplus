@@ -517,10 +517,10 @@ async function epEnsureUrls() {
       // Transporte caído a esta base: NO propagar el TypeError crudo ("Failed to fetch")
       // hasta los widgets — probar la otra base y reportar la base concreta para que
       // el mensaje del widget distinga red-real de rechazo por ID/permisos.
-      _unlockLastErr = 'Unlock sin red @ ' + base + ' (' + (e && e.message || e) + ')';
+      _unlockLastErr = 'Unlock sin red @ ' + base + ' (' + (e && e.message || e) + ') origen=' + EP_EXT_ORIGIN;
       continue;
     }
-    if (!r.ok) { _unlockLastErr = 'Unlock HTTP ' + r.status + ' @ ' + base; continue; }
+    if (!r.ok) { _unlockLastErr = 'Unlock HTTP ' + r.status + ' @ ' + base + ' origen=' + EP_EXT_ORIGIN; continue; }
     const j = await r.json().catch(() => ({}));
     if (!j.key) { _unlockLastErr = 'Unlock sin clave @ ' + base; continue; }
     const nc = { key: String(j.key), ver: String(j.ver || EP_URLS_VER), ts: Date.now() };
@@ -1663,6 +1663,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
+  // Recordatorios puros: crear
+  if (message.action === 'epWaReminderCreate') {
+    (async () => {
+      try {
+        const { time, days, text, titulo, curso } = message;
+        const res = await epnReminderCreate({ time, days, text, titulo, curso });
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  // Recordatorios puros: eliminar
+  if (message.action === 'epWaReminderDelete') {
+    (async () => {
+      try {
+        const { id } = message;
+        const res = await epnReminderDelete(id);
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
+  // Recordatorios puros: listar
+  if (message.action === 'epWaReminderList') {
+    (async () => {
+      try {
+        const res = await epnReminderList();
+        sendResponse(res);
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
 
   return true;
 });
@@ -1985,6 +2017,85 @@ async function epnUnregisterAccount() {
     }
   } catch (e) {
     return { ok: false, error: String(e) };
+  }
+}
+
+// ====== Reminder helpers (recordatorios puros: sin token Eminus, solo número+hora+días+texto) ======
+// Crea recordatorio: POST /api/wa/reminder con X-EP-Token (el token del usuario ya basta: identifica el phone)
+async function epnReminderCreate({ time, days, text, titulo, curso }) {
+  const tok = await epnWahaTokenGet();
+  if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)', code: 'relink' };
+  const phone = tok.phone;
+  if (!phone) return { ok: false, error: 'teléfono no disponible en token' };
+  const timeRaw = String(time || '').trim();
+  const tm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(timeRaw);
+  if (!tm) return { ok: false, error: 'hora inválida (HH:MM 00:00-23:59)' };
+  const timeNorm = String(tm[1]).padStart(2, '0') + ':' + String(tm[2]).padStart(2, '0');
+
+  const daysRaw = String(days || '').trim();
+  const dayVals = daysRaw.split(',').map(s => s.trim()).filter(Boolean).map(Number);
+  if (!dayVals.length || dayVals.some(d => !Number.isInteger(d) || d < 0 || d > 6)) return { ok: false, error: 'días inválidos (0-6 separados por comas)' };
+  const daysNorm = [...new Set(dayVals)].sort((a, b) => a - b).join(',');
+  if (!String(text || '').trim()) return { ok: false, error: 'text requerido' };
+  const res = await epnRelayPost('/api/wa/reminder', {
+    phone,
+    token: tok.token,
+    time: timeNorm,
+    days: daysNorm,
+    text: String(text).trim(),
+    titulo: titulo ? String(titulo).trim() : '',
+    curso: curso ? String(curso).trim() : ''
+  }, tok.token);
+  if (res.status === 401 && res.json && res.json.relink) {
+    await epnWahaTokenClear();
+    return { ok: false, relink: true };
+  }
+  return { ok: res.ok, status: res.status, json: res.json };
+}
+
+// Elimina recordatorio: POST /api/wa/reminder-del con X-EP-Token
+async function epnReminderDelete(id) {
+  const tok = await epnWahaTokenGet();
+  if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)', code: 'relink' };
+  const phone = tok.phone;
+  if (!phone) return { ok: false, error: 'teléfono no disponible en token' };
+  if (!String(id || '').trim()) return { ok: false, error: 'id requerido' };
+  const res = await epnRelayPost('/api/wa/reminder-del', { phone, token: tok.token, id: String(id).trim() }, tok.token);
+  if (res.status === 401 && res.json && res.json.relink) {
+    await epnWahaTokenClear();
+    return { ok: false, relink: true };
+  }
+  return { ok: res.ok, status: res.status, json: res.json };
+}
+
+// Lista recordatorios: GET /api/wa/reminders con X-EP-Token
+async function epnReminderList() {
+  const tok = await epnWahaTokenGet();
+  if (!tok || !tok.token) return { ok: false, error: 'sin token relay (vincula WhatsApp primero)', code: 'relink' };
+  const phone = tok.phone;
+  if (!phone) return { ok: false, error: 'teléfono no disponible en token' };
+  // Usa epnRelayPost con GET simulado (el worker acepta GET en /api/wa/reminders)
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const res = await fetch(RELAY_URL_INTERNO + '/api/wa/reminders', {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': EP_EXT_ORIGIN,
+        'X-EP-Token': tok.token
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 401 && json && json.relink) {
+      await epnWahaTokenClear();
+      return { ok: false, relink: true };
+    }
+    return { ok: res.ok, status: res.status, json };
+  } catch (e) {
+    return { ok: false, status: 0, json: { error: String(e) } };
   }
 }
 
