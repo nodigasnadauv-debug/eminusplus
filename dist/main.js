@@ -12887,15 +12887,19 @@ function renderEpConfigSections(w){
           const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
           if (!code || code.length !== 6) { setStatus('Ingresa el código de 6 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
           verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando...';
-          chrome.runtime.sendMessage({ action: 'epWaVerify', code }, (resp) => {
+          chrome.runtime.sendMessage({ action: 'epWaVerify', phone, code }, (resp) => {
             void chrome.runtime.lastError;
+            try{ console.debug('[EP] epWaVerify request', { phone, code }); }catch{}
+            try{ console.debug('[EP] epWaVerify response', resp); }catch{}
             verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar';
             if (resp && resp.ok) {
               setStatus('WhatsApp vinculada ✓', 'ok');
               if (otpInput) { otpInput.value = ''; }
               __epnPaint(); // will transition to 'modos' or 'activo'
             } else {
-              setStatus('Ese código no es, pedí otro', 'error');
+              const err = resp?.error || '';
+              if (chrome.runtime.lastError) setStatus('Extensión no recargada, recargá la pestaña', 'error');
+              else setStatus('Ese código no es, pedí otro', 'error');
             }
             try{ navigator.vibrate?.(10); }catch{}
           });

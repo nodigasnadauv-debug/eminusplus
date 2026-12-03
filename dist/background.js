@@ -1525,6 +1525,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const phone = String(message.phone || '').trim();
         const code = String(message.code || '').trim();
+        try{ console.debug('[EP-bg] epWaVerify request', { phone, code }); }catch{}
         if (!phone || !code) { sendResponse({ ok: false, error: 'phone_invalido', code: 'phone_invalido' }); return; }
         // Check Eminus session first
         const eminusToken = await chrome.storage.local.get(['ep_eminus_token']);
@@ -1533,6 +1534,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const res = await epnWaVerify(phone, code);
+        try{ console.debug('[EP-bg] epWaVerify response', res); }catch{}
         // Map relay errors to UI codes
         if (!res.ok) {
           const status = res.status || 0;
@@ -1545,7 +1547,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         sendResponse(res);
-      } catch (e) { sendResponse({ ok: false, error: String(e), code: 'red' }); }
+      } catch (e) { try{ console.error('[EP-bg] epWaVerify error', e); }catch{} sendResponse({ ok: false, error: String(e), code: 'red' }); }
     })();
     return true;
   }
