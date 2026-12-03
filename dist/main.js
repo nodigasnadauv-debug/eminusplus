@@ -12677,15 +12677,20 @@ function renderEpConfigSections(w){
       </div>
     `;
     // Helper: determina el paso actual según cfg + estado de cuenta (respuesta epWaAccountStatus)
+    // El background devuelve { step, phone, mods, last } con la lógica correcta (token en storage).
+    // Si la respuesta trae step, úsalo; si falla, deriva SOLO con lo local: phone → sin token = 'code'; con token = 'modos'.
     const __epnGetStep = (cfg, accountResp) => {
+      // 1) Respuesta válida del background con step ya calculado → úsalo directo
+      if (accountResp && accountResp.ok && accountResp.step) {
+        return accountResp.step;
+      }
+      // 2) Fallback local: sin respuesta del background, deriva con lo que hay en cfg
       const w = cfg.waha || {};
       const hasPhone = !!(w.phone && String(w.phone).replace(/\D/g, '').length === 10);
-      const hasSession = !!w.session;
-      const registered = accountResp?.registered === true;
+      const hasToken = !!w.session; // proxy local: si hay session en cfg, asumimos token
       if (!hasPhone) return 'start';
-      if (!hasSession) return 'code';
-      if (!registered) return 'modos';
-      return 'activo';
+      if (!hasToken) return 'code';
+      return 'modos';
     };
 
     // Pinta un paso dentro de la tarjeta con cross-fade — BUG 2 FIX: preservar scroll
