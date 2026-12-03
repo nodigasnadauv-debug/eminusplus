@@ -245,6 +245,24 @@ function checkRateLimit(map, key, max, windowMs) {
   rec.count++; map.set(key, rec);
   return { allowed: true, rec };
 }
+// Plantilla fija de mensajes (misma que usa /api/wa/send)
+function buildWaText(kind, items) {
+  const clean = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
+  let msg = '📚 *Eminus Plus*';
+  if (kind === 'digest') msg += ` — *${items.length} pendientes*`;
+  msg += '\n\n';
+  if (kind === 'digest') {
+    items.forEach((it, i) => {
+      msg += `*${i + 1}. ${clean(it.titulo)}*\n📘 ${clean(it.curso)}\n⏰ Vence: ${clean(it.vence)}\n\n`;
+    });
+  } else {
+    for (const it of items) {
+      msg += `*${clean(it.titulo)}*\n📘 ${clean(it.curso)}\n⏰ Vence: ${clean(it.vence)}\n\n`;
+    }
+  }
+  msg += '_Mensaje automático de Eminus Plus_';
+  return msg;
+}
 function formatVence(fechaTermino, tz = 'America/Mexico_City') {
   if (!fechaTermino) return 'sin fecha';
   const due = new Date(fechaTermino);
@@ -556,6 +574,8 @@ export default {
         }
         const accounts = await fsListDocs(env, 'waAccts');
         const queue = [];
+          let acctReminderCount = 0;
+          let acctReminderDetail = [];
         const now = Date.now();
         const mexicoTZ = 'America/Mexico_City';
         for (const acct of accounts) {
@@ -571,14 +591,13 @@ export default {
             if (resp.status === 401) {
               acct.tokenExpired = true;
               await fsSetDoc(env, `waAccts/${phone}`, acct);
-              continue;
-            }
-            if (resp.ok) {
+              allActivities = []; // sin token no hay actividades, pero los recordatorios puros SÍ deben evaluarse
+            } else if (resp.ok) {
               const data = await resp.json().catch(() => ({}));
               courses = data?.data || data?.courses || [];
             }
-          } catch { continue; }
-          const allActivities = [];
+          } catch { /* red caída: igual evaluamos recordatorios puros más abajo */ }
+          let allActivities = [];
           for (const course of courses) {
             const idCurso = course.idCurso || course.id;
             if (!idCurso) continue;
@@ -632,7 +651,7 @@ export default {
                     if (!alreadyFired) {
                       await fsSetDoc(env, firedKey, { firedAt: now });
                       const vence = formatVence(fechaTermino, mexicoTZ);
-                      queue.push({ phone, kind: 'due', items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
+                      queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }]), items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
                     }
                   }
                 }
@@ -657,7 +676,7 @@ export default {
                     if (pending.length) {
                       await fsSetDoc(env, todayKey, { firedAt: now });
                       const items = pending.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
-                      queue.push({ phone, kind: 'digest', items });
+                      queue.push({ phone, kind: 'digest', text: buildWaText('digest', items), items });
                     }
                   }
                 }
@@ -665,6 +684,8 @@ export default {
             }
           }
           const remDocs = await fsQuery(env, 'waRems', 'phone', '==', phone);
+          acctReminderCount = remDocs.length;
+          acctReminderDetail = remDocs.map(r => ({ ph: r.phone, time: r.time, days: r.days, id: r.id }));
           for (const rem of remDocs) {
             const { time, days, text, titulo, curso } = rem;
             const nowMX = new Date(now);
@@ -677,14 +698,14 @@ export default {
             const alreadyFired = await fsGetDoc(env, firedKey);
             if (alreadyFired) continue;
             await fsSetDoc(env, firedKey, { firedAt: now });
-            queue.push({ phone, kind: 'due', items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }] });
+            queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }]), items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }] });
           }
           if (onNew && newActivities.length) {
             const items = newActivities.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
-            queue.push({ phone, kind: 'event', items });
+            queue.push({ phone, kind: 'event', text: buildWaText('event', items), items });
           }
         }
-        return new Response(JSON.stringify({ ok: true, queue }), { headers: { ...cors, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true, queue, debug: { nowMX: new Date(now).toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' }), nowDay: new Date(now).getDay(), accounts: accounts.length, remindersFound: acctReminderCount, remindersDetail: acctReminderDetail } }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }

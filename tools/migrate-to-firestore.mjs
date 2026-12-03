@@ -180,7 +180,8 @@ async function firestoreSet(collection, docId, data) {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ fields: toFirestoreValue(data) }),
+      // Firestore REST espera { fields: { campo: <valor> } } — NO { fields: { mapValue... } }
+      body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFirestoreValue(v)])) }),
       signal: controller.signal
     });
     clearTimeout(t);
