@@ -12084,6 +12084,240 @@ if(!window.__epCloseDelegated){
     }
   }, true);
 }
+
+// ===== WHATSAPP FLOW — EVENT DELEGATION (F04) =====
+// Un solo listener delegado en document para que los botones sigan funcionando
+// aunque el widget repinte la sección de notificaciones (nodos reemplazados).
+if(!window.__epWaDelegationBound){
+  window.__epWaDelegationBound = true;
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+
+    // Botones por id: ep-wa-enroll, ep-wa-verify, ep-wa-back-phone, ep-wa-change-phone,
+    // ep-wa-register-account, ep-wa-unregister, ep-notif-wa-test
+    const btnId = target.id;
+    if (btnId && (btnId.startsWith('ep-wa-') || btnId === 'ep-notif-wa-test')) {
+      e.preventDefault();
+      e.stopPropagation();
+      __epWaHandleClick(target, btnId);
+      return;
+    }
+
+    // Chips por data-mode (onNew / onDue)
+    const chip = target.closest('.ep-wa-chip[data-mode]');
+    if (chip) {
+      e.preventDefault();
+      e.stopPropagation();
+      __epWaHandleChipClick(chip, chip.dataset.mode);
+      return;
+    }
+  }, true);
+}
+
+// Handlers WA — leen SIEMPRE estado/DOM fresco al momento del click (nunca closures del render anterior)
+function __epWaHandleClick(btn, id) {
+  try { console.debug('[EP-WA] click', { id }); } catch {}
+  const cfg = loadEpConfig();
+  const w = cfg.waha || {};
+  const phone = w.phone || '';
+  const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+  const isDark = !!cfg.dark;
+  const accent = 'var(--ep-accent)';
+  const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+  const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
+  const setStatus = (msg, type) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    const errorColor = '#ef4444', okColor = accent, muted = isDark ? '#94a3b8' : '#64748b';
+    statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
+  };
+
+  switch (id) {
+    case 'ep-wa-enroll': {
+      const phoneInp = document.querySelector('[data-waha-field="phone"]');
+      const p = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
+      if (!p || p.length !== 10) { setStatus('Ingresa un teléfono de 10 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+      btn.disabled = true; btn.textContent = 'Enviando...';
+      chrome.runtime.sendMessage({ action: 'epWaEnroll', phone: p }, (resp) => {
+        void chrome.runtime.lastError;
+        btn.disabled = false; btn.textContent = 'Enviarme el código';
+        if (resp && resp.ok) {
+          setStatus('Te enviamos un código por WhatsApp', 'ok');
+          __epnPaint();
+        } else {
+          const err = resp?.error || '';
+          let msg = 'No se pudo, intentá de nuevo';
+          if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
+          else if (err === 'invalid_number' || err === 'not_on_whatsapp' || err === 'inexistente') msg = 'Ese número no tiene WhatsApp';
+          setStatus(msg, 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+    case 'ep-wa-verify': {
+      const otpInput = document.querySelector('#ep-wa-otp');
+      const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
+      if (!code || code.length !== 6) { setStatus('Ingresa el código de 6 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
+      btn.disabled = true; btn.textContent = 'Verificando...';
+      chrome.runtime.sendMessage({ action: 'epWaVerify', phone, code }, (resp) => {
+        void chrome.runtime.lastError;
+        try{ console.debug('[EP-WA] epWaVerify request', { phone, code }); }catch{}
+        try{ console.debug('[EP-WA] epWaVerify response', resp); }catch{}
+        btn.disabled = false; btn.textContent = 'Verificar';
+        if (resp && resp.ok) {
+          setStatus('WhatsApp vinculada ✓', 'ok');
+          if (otpInput) otpInput.value = '';
+          __epnPaint();
+        } else {
+          if (chrome.runtime.lastError) setStatus('Extensión no recargada, recargá la pestaña', 'error');
+          else setStatus('Ese código no es, pedí otro', 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+    case 'ep-wa-back-phone': {
+      const cur = loadEpConfig();
+      if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
+      saveEpConfig(cur);
+      __epnPaint();
+      try{ navigator.vibrate?.(10); }catch{}
+      break;
+    }
+    case 'ep-wa-change-phone': {
+      btn.disabled = true; btn.textContent = 'Cambiando...';
+      chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
+        void chrome.runtime.lastError;
+        const cur = loadEpConfig();
+        if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
+        saveEpConfig(cur);
+        btn.disabled = false; btn.textContent = 'Cambiar número';
+        __epnPaint();
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+    case 'ep-wa-register-account': {
+      const curCfg = loadEpConfig();
+      const payload = {
+        action: 'epWaRegisterAccount',
+        onNew: !!curCfg.waha?.onNew,
+        onDue: !!curCfg.waha?.onDue
+      };
+      btn.disabled = true; btn.textContent = 'Activando...';
+      chrome.runtime.sendMessage(payload, (resp) => {
+        if (chrome.runtime.lastError) {
+          try{ console.debug('[EP-WA] epWaRegisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
+          btn.disabled = false; btn.textContent = 'Activar avisos';
+          setStatus('Revisá tu conexión o recargá la extensión', 'error');
+          try{ navigator.vibrate?.(10); }catch{}
+          return;
+        }
+        if (!resp) {
+          try{ console.debug('[EP-WA] epWaRegisterAccount resp undefined'); }catch{}
+          btn.disabled = false; btn.textContent = 'Activar avisos';
+          setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
+          try{ navigator.vibrate?.(10); }catch{}
+          return;
+        }
+        try{ console.debug('[EP-WA] epWaRegisterAccount resp:', JSON.stringify(resp)); }catch{}
+        btn.disabled = false; btn.textContent = 'Activar avisos';
+        if (resp.ok) {
+          setStatus('Avisos activados', 'ok');
+          __epnPaint();
+        } else if (resp.error && String(resp.error).trim() !== '') {
+          const err = resp.error;
+          const mapped = {
+            'no_session': 'Primero entra a eminus.uv.mx',
+            'codigo_invalido': 'Ese código no es, pedí otro',
+            'numero_inexistente': 'Ese número no tiene WhatsApp',
+            'phone_invalido': 'Revisá el número',
+            'limite': 'Esperá un rato y probá de nuevo',
+            'relink': 'Volvé a verificar tu número',
+            'red': 'Revisá tu conexión'
+          };
+          let msg = mapped[err];
+          if (!msg) msg = 'No se pudo: ' + err;
+          setStatus(msg, 'error');
+        } else {
+          setStatus('No se pudo, intentá de nuevo', 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+    case 'ep-wa-unregister': {
+      btn.disabled = true; btn.textContent = 'Desactivando...';
+      chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
+        if (chrome.runtime.lastError) {
+          try{ console.debug('[EP-WA] epWaUnregisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
+          btn.disabled = false; btn.textContent = 'Desactivar';
+          setStatus('Revisá tu conexión o recargá la extensión', 'error');
+          try{ navigator.vibrate?.(10); }catch{}
+          return;
+        }
+        if (!resp) {
+          try{ console.debug('[EP-WA] epWaUnregisterAccount resp undefined'); }catch{}
+          btn.disabled = false; btn.textContent = 'Desactivar';
+          setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
+          try{ navigator.vibrate?.(10); }catch{}
+          return;
+        }
+        try{ console.debug('[EP-WA] epWaUnregisterAccount resp:', JSON.stringify(resp)); }catch{}
+        btn.disabled = false; btn.textContent = 'Desactivar';
+        if (resp.ok) {
+          setStatus('Avisos desactivados', 'ok');
+          __epnPaint();
+        } else if (resp.error && String(resp.error).trim() !== '') {
+          const err = resp.error;
+          const mapped = {
+            'no_session': 'Primero entra a eminus.uv.mx',
+            'limite': 'Esperá un rato y probá de nuevo',
+            'red': 'Revisá tu conexión'
+          };
+          let msg = mapped[err];
+          if (!msg) msg = 'No se pudo: ' + err;
+          setStatus(msg, 'error');
+        } else {
+          setStatus('No se pudo, intentá de nuevo', 'error');
+        }
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+    case 'ep-notif-wa-test': {
+      chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
+        void chrome.runtime.lastError;
+        const wa = resp?.waha;
+        if (wa && wa.ok) setStatus('WhatsApp: enviado OK', 'ok');
+        else if (wa && wa.ok === false) setStatus('WhatsApp: error ' + (wa.error || 'desconocido'), 'error');
+        else setStatus('WhatsApp: no configurado', 'neutral');
+        try{ navigator.vibrate?.(10); }catch{}
+      });
+      break;
+    }
+  }
+}
+
+function __epWaHandleChipClick(chip, mode) {
+  try { console.debug('[EP-WA] chip click', { mode }); } catch {}
+  const cur = loadEpConfig();
+  if (!cur.waha) cur.waha = {};
+  const nextVal = !cur.waha[mode];
+  cur.waha[mode] = nextVal;
+  saveEpConfig(cur);
+
+  // Actualizar SOLO este chip (aria-pressed + estilo) sin repintar toda la sección
+  const isDark = !!cur.dark;
+  const accent = 'var(--ep-accent)';
+  const chipActiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${accent}; background:${isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)'}; color:${accent}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+  const chipInactiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${isDark ? '#334155' : '#e2e8f0'}; background:transparent; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+  chip.style.cssText = nextVal ? chipActiveStyle : chipInactiveStyle;
+  chip.setAttribute('aria-pressed', String(nextVal));
+  try{ navigator.vibrate?.(10); }catch{}
+}
+
 function showConfigWidget(){
   try{ const cur = localStorage.getItem('ep_active_widget'); if(cur && cur!=='config') localStorage.setItem('ep_active_widget_before_config', cur); }catch{}
   // FIX reglas gear: mismo patron de montaje que toggleConfigWidget (el shell lateral puede no existir aun)
@@ -12822,7 +13056,7 @@ function renderEpConfigSections(w){
       const newStepEl = card.querySelector('.ep-wa-step');
       if (!newStepEl) return;
 
-      // Phone input (start step)
+      // Phone input (start step) — input handler stays on element
       const phoneInp = newStepEl.querySelector('[data-waha-field="phone"]');
       if (phoneInp) {
         let debounceTimer = null;
@@ -12844,32 +13078,7 @@ function renderEpConfigSections(w){
         });
       }
 
-      // Enroll button (start step)
-      const enrollBtn = newStepEl.querySelector('#ep-wa-enroll');
-      if (enrollBtn) {
-        enrollBtn.addEventListener('click', () => {
-          const p = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
-          if (!p || p.length !== 10) { setStatus('Ingresa un teléfono de 10 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
-          enrollBtn.disabled = true; enrollBtn.textContent = 'Enviando...';
-          chrome.runtime.sendMessage({ action: 'epWaEnroll', phone: p }, (resp) => {
-            void chrome.runtime.lastError;
-            enrollBtn.disabled = false; enrollBtn.textContent = 'Enviarme el código';
-            if (resp && resp.ok) {
-              setStatus('Te enviamos un código por WhatsApp', 'ok');
-              __epnPaint(); // will transition to 'code' step
-            } else {
-              const err = resp?.error || '';
-              let msg = 'No se pudo, intentá de nuevo';
-              if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
-              else if (err === 'invalid_number' || err === 'not_on_whatsapp' || err === 'inexistente') msg = 'Ese número no tiene WhatsApp';
-              setStatus(msg, 'error');
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
-
-      // OTP input (code step)
+      // OTP input (code step) — input handler stays on element (not click)
       const otpInput = newStepEl.querySelector('#ep-wa-otp');
       if (otpInput) {
         otpInput.addEventListener('input', (e) => {
@@ -12880,201 +13089,9 @@ function renderEpConfigSections(w){
         setTimeout(() => otpInput.focus(), 50);
       }
 
-      // Verify button (code step)
-      const verifyBtn = newStepEl.querySelector('#ep-wa-verify');
-      if (verifyBtn) {
-        verifyBtn.addEventListener('click', () => {
-          const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
-          if (!code || code.length !== 6) { setStatus('Ingresa el código de 6 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
-          verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando...';
-          chrome.runtime.sendMessage({ action: 'epWaVerify', phone, code }, (resp) => {
-            void chrome.runtime.lastError;
-            try{ console.debug('[EP] epWaVerify request', { phone, code }); }catch{}
-            try{ console.debug('[EP] epWaVerify response', resp); }catch{}
-            verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar';
-            if (resp && resp.ok) {
-              setStatus('WhatsApp vinculada ✓', 'ok');
-              if (otpInput) { otpInput.value = ''; }
-              __epnPaint(); // will transition to 'modos' or 'activo'
-            } else {
-              const err = resp?.error || '';
-              if (chrome.runtime.lastError) setStatus('Extensión no recargada, recargá la pestaña', 'error');
-              else setStatus('Ese código no es, pedí otro', 'error');
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
-
-      // Back to phone (code step) — limpia phone, session, enabled y repinta a 'start'
-      const backBtn = newStepEl.querySelector('#ep-wa-back-phone');
-      if (backBtn) {
-        backBtn.addEventListener('click', () => {
-          const cur = loadEpConfig();
-          if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
-          saveEpConfig(cur);
-          __epnPaint();
-          try{ navigator.vibrate?.(10); }catch{}
-        });
-      }
-
-      // Mode chips (modos step) — BUG 1 FIX: toggle sin repintado completo, BUG 2 FIX: preservar scroll
-      newStepEl.querySelectorAll('.ep-wa-chip').forEach(chip => {
-        chip.addEventListener('click', () => {
-          const mode = chip.dataset.mode; // 'onNew' or 'onDue'
-          const cur = loadEpConfig();
-          if (!cur.waha) cur.waha = {};
-          const nextVal = !cur.waha[mode];
-          cur.waha[mode] = nextVal;
-          saveEpConfig(cur);
-
-          // BUG 1: actualizar SOLO este chip (aria-pressed + estilo) sin repintar toda la sección
-          const isDark = !!cur.dark;
-          const accent = 'var(--ep-accent)';
-          const chipActiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${accent}; background:${isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)'}; color:${accent}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
-          const chipInactiveStyle = `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${isDark ? '#334155' : '#e2e8f0'}; background:transparent; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
-          chip.style.cssText = nextVal ? chipActiveStyle : chipInactiveStyle;
-          chip.setAttribute('aria-pressed', String(nextVal));
-          try{ navigator.vibrate?.(10); }catch{}
-        });
-      });
-
-      // Register account (modos step) — BUG 3 FIX: error real + payload con modos guardados + debug
-      const regBtn = newStepEl.querySelector('#ep-wa-register-account');
-      if (regBtn) {
-        regBtn.addEventListener('click', () => {
-          const curCfg = loadEpConfig();
-          const payload = {
-            action: 'epWaRegisterAccount',
-            onNew: !!curCfg.waha?.onNew,
-            onDue: !!curCfg.waha?.onDue
-          };
-          regBtn.disabled = true; regBtn.textContent = 'Activando...';
-          chrome.runtime.sendMessage(payload, (resp) => {
-            // 1) runtime error (sin handler en versión cargada)
-            if (chrome.runtime.lastError) {
-              try{ console.debug('[EP] epWaRegisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
-              regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
-              setStatus('Revisá tu conexión o recargá la extensión', 'error');
-              try{ navigator.vibrate?.(10); }catch{}
-              return;
-            }
-            // 2) respuesta undefined/void (handler inexistente)
-            if (!resp) {
-              try{ console.debug('[EP] epWaRegisterAccount resp undefined'); }catch{}
-              regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
-              setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
-              try{ navigator.vibrate?.(10); }catch{}
-              return;
-            }
-            // 3) debug silencioso permanente para diagnóstico
-            try{ console.debug('[EP] epWaRegisterAccount resp:', JSON.stringify(resp)); }catch{}
-            regBtn.disabled = false; regBtn.textContent = 'Activar avisos';
-            if (resp.ok) {
-              setStatus('Avisos activados', 'ok');
-              __epnPaint(); // will transition to 'activo'
-            } else if (resp.error && String(resp.error).trim() !== '') {
-              const err = resp.error;
-              // mapeos conocidos → texto amigable
-              const mapped = {
-                'no_session': 'Primero entra a eminus.uv.mx',
-                'codigo_invalido': 'Ese código no es, pedí otro',
-                'numero_inexistente': 'Ese número no tiene WhatsApp',
-                'phone_invalido': 'Revisá el número',
-                'limite': 'Esperá un rato y probá de nuevo',
-                'relink': 'Volvé a verificar tu número',
-                'red': 'Revisá tu conexión'
-              };
-              let msg = mapped[err];
-              if (!msg) msg = 'No se pudo: ' + err; // error real crudo del relay/background
-              setStatus(msg, 'error');
-            } else {
-              setStatus('No se pudo, intentá de nuevo', 'error');
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
-
-      // Unregister (activo step) — BUG 3 FIX: error real + debug
-      const unregBtn = newStepEl.querySelector('#ep-wa-unregister');
-      if (unregBtn) {
-        unregBtn.addEventListener('click', () => {
-          unregBtn.disabled = true; unregBtn.textContent = 'Desactivando...';
-          chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
-            // 1) runtime error (sin handler en versión cargada)
-            if (chrome.runtime.lastError) {
-              try{ console.debug('[EP] epWaUnregisterAccount runtime error:', chrome.runtime.lastError.message); }catch{}
-              unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
-              setStatus('Revisá tu conexión o recargá la extensión', 'error');
-              try{ navigator.vibrate?.(10); }catch{}
-              return;
-            }
-            // 2) respuesta undefined/void (handler inexistente)
-            if (!resp) {
-              try{ console.debug('[EP] epWaUnregisterAccount resp undefined'); }catch{}
-              unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
-              setStatus('Parece que la extensión no se recargó: abrila en chrome://extensions y dale Recargar', 'error');
-              try{ navigator.vibrate?.(10); }catch{}
-              return;
-            }
-            // 3) debug silencioso permanente para diagnóstico
-            try{ console.debug('[EP] epWaUnregisterAccount resp:', JSON.stringify(resp)); }catch{}
-            unregBtn.disabled = false; unregBtn.textContent = 'Desactivar';
-            if (resp.ok) {
-              setStatus('Avisos desactivados', 'ok');
-              __epnPaint(); // will transition to 'modos'
-            } else if (resp.error && String(resp.error).trim() !== '') {
-              const err = resp.error;
-              const mapped = {
-                'no_session': 'Primero entra a eminus.uv.mx',
-                'limite': 'Esperá un rato y probá de nuevo',
-                'red': 'Revisá tu conexión'
-              };
-              let msg = mapped[err];
-              if (!msg) msg = 'No se pudo: ' + err; // error real crudo del relay/background
-              setStatus(msg, 'error');
-            } else {
-              setStatus('No se pudo, intentá de nuevo', 'error');
-            }
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
-
-      // Test button (activo step)
-      const testBtn = newStepEl.querySelector('#ep-notif-wa-test');
-      if (testBtn) {
-        testBtn.addEventListener('click', () => {
-          chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
-            void chrome.runtime.lastError;
-            const wa = resp?.waha;
-            if (wa && wa.ok) setStatus('WhatsApp: enviado OK', 'ok');
-            else if (wa && wa.ok === false) setStatus('WhatsApp: error ' + (wa.error || 'desconocido'), 'error');
-            else setStatus('WhatsApp: no configurado', 'neutral');
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
-
-      // Cambiar número (activo step) — limpia phone, session, enabled, llama unregister y repinta a 'start'
-      const changePhoneBtn = newStepEl.querySelector('#ep-wa-change-phone');
-      if (changePhoneBtn) {
-        changePhoneBtn.addEventListener('click', () => {
-          changePhoneBtn.disabled = true; changePhoneBtn.textContent = 'Cambiando...';
-          // 1) unregister account en backend
-          chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
-            void chrome.runtime.lastError;
-            // 2) limpiar config local (phone, session, enabled) aunque falle el unregister
-            const cur = loadEpConfig();
-            if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
-            saveEpConfig(cur);
-            changePhoneBtn.disabled = false; changePhoneBtn.textContent = 'Cambiar número';
-            __epnPaint();
-            try{ navigator.vibrate?.(10); }catch{}
-          });
-        });
-      }
+      // Click handlers for WA buttons and chips are now DELEGATED (F04) — single listener on document
+      // __epWaHandleClick / __epWaHandleChipClick read fresh state/DOM at click time.
+      // No per-node bindings here — they would die on repaint.
     };
 
     const __epnPaint = () => {
@@ -13153,27 +13170,7 @@ function renderEpConfigSections(w){
       try { chrome.runtime.sendMessage({ action:'epNotifTest' }, () => { void chrome.runtime.lastError; }); } catch {}
       try{ navigator.vibrate?.(10); }catch{}
     });
-    ntfSec.querySelector('#ep-notif-wa-test')?.addEventListener('click', ()=>{
-      try {
-        chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
-          void chrome.runtime.lastError;
-          const wa = resp?.waha;
-          const st = ntfSec.querySelector('#ep-notif-wa-status');
-          if (!st) return;
-          if (wa && wa.ok) {
-            st.textContent = 'WhatsApp: enviado OK';
-            st.style.color = 'var(--ep-accent)';
-          } else if (wa && wa.ok === false) {
-            st.textContent = 'WhatsApp: error ' + (wa.error || 'desconocido');
-            st.style.color = '#ef4444';
-          } else {
-            st.textContent = 'WhatsApp: no configurado o desactivado';
-            st.style.color = '#94a3b8';
-          }
-        });
-      } catch {}
-      try{ navigator.vibrate?.(10); }catch{}
-    });
+    // ep-notif-wa-test click is now DELEGATED (F04) — handled by __epWaHandleClick
     // Revisión manual COMPLETA: tocar el estado "Notificaciones activas" fuerza un
     // check del SW (misma lógica que alarm/startup — sin depender de la consola del SW)
     const _stChk = ntfSec.querySelector('#ep-notif-status');
