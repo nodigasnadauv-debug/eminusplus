@@ -574,46 +574,22 @@ export default {
         }
         const accounts = await fsListDocs(env, 'waAccts');
         const queue = [];
-          let acctReminderCount = 0;
-          let acctReminderDetail = [];
+        let acctReminderCount = 0;
+        let acctReminderDetail = [];
+        let lastRawDoc = null;
+        let lastActivitiesCount = 0;
         const now = Date.now();
         const mexicoTZ = 'America/Mexico_City';
         for (const acct of accounts) {
-          const { phone, eminusToken, schedule, reminders, onNew = false, onDue = false } = acct;
-          let courses = [];
-          try {
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), 10000);
-            const resp = await fetch('https://eminus.uv.mx/eminusapi/api/Cursos/getAllCourses', {
-              headers: { 'Authorization': `Bearer ${eminusToken}` }, signal: ctrl.signal
-            });
-            clearTimeout(t);
-            if (resp.status === 401) {
-              acct.tokenExpired = true;
-              await fsSetDoc(env, `waAccts/${phone}`, acct);
-              allActivities = []; // sin token no hay actividades, pero los recordatorios puros SÍ deben evaluarse
-            } else if (resp.ok) {
-              const data = await resp.json().catch(() => ({}));
-              courses = data?.data || data?.courses || [];
-            }
-          } catch { /* red caída: igual evaluamos recordatorios puros más abajo */ }
-          let allActivities = [];
-          for (const course of courses) {
-            const idCurso = course.idCurso || course.id;
-            if (!idCurso) continue;
-            try {
-              const ctrl = new AbortController();
-              const t = setTimeout(() => ctrl.abort(), 10000);
-              const resp = await fetch(`https://eminus.uv.mx/eminusapi/api/Actividad/getActividadesEstudiante/${idCurso}`, {
-                headers: { 'Authorization': `Bearer ${eminusToken}` }, signal: ctrl.signal
-              });
-              clearTimeout(t);
-              if (!resp.ok) continue;
-              const data = await resp.json().catch(() => ({}));
-              const acts = data?.data || data?.actividades || [];
-              for (const act of acts) allActivities.push({ ...act, idCurso, curso: course.nombre || course.name || 'Sin nombre' });
-            } catch { continue; }
-          }
+          const { phone, schedule, reminders, onNew = false, onDue = false } = acct;
+          const rawDoc = await fsGetDoc(env, `waRaw/${phone}`);
+          lastRawDoc = rawDoc;
+          lastActivitiesCount = (rawDoc?.activities || []).length;
+          const courses = rawDoc?.courses || [];
+          const allActivities = (rawDoc?.activities || []).map(a => ({
+            ...a,
+            curso: (courses.find(c => String(c.idCurso) === String(a.idCurso)) || {}).nombre || 'Sin nombre'
+          }));
           const seenDoc = await fsGetDoc(env, `waSeen/${phone}`);
           const seenSet = new Set(seenDoc?.ids || []);
           const newActivities = [];
@@ -705,7 +681,7 @@ export default {
             queue.push({ phone, kind: 'event', text: buildWaText('event', items), items });
           }
         }
-        return new Response(JSON.stringify({ ok: true, queue, debug: { nowMX: new Date(now).toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' }), nowDay: new Date(now).getDay(), accounts: accounts.length, remindersFound: acctReminderCount, remindersDetail: acctReminderDetail } }), { headers: { ...cors, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true, queue, debug: { nowMX: new Date(now).toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' }), nowDay: new Date(now).getDay(), accounts: accounts.length, remindersFound: acctReminderCount, dataUpdatedAt: lastRawDoc?.updatedAt || null, activitiesCount: lastActivitiesCount } }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
@@ -731,6 +707,33 @@ export default {
         }
         const ok = await fsSetDoc(env, 'waConfig/tunnel', { url: urlStr });
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar la URL' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+    // WA Relay — Data ingest from VM (POST /api/wa/data)
+    if (url.pathname === "/api/wa/data" && req.method === "POST") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const body = await req.json().catch(() => ({}));
+        const phoneRaw = String(body.phone || '').trim();
+        const phone = normalizePhoneMX(phoneRaw);
+        if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const courses = Array.isArray(body.courses) ? body.courses : [];
+        const activities = Array.isArray(body.activities) ? body.activities : [];
+        const ok = await fsSetDoc(env, `waRaw/${phone}`, { courses, activities, updatedAt: Date.now() });
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar los datos' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });

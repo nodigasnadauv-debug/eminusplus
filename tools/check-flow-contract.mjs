@@ -208,6 +208,63 @@ if (hasDelegation) {
 }
 
 // ============================================================
+// CHECK 6: Contrato ruta /api/wa/data (I10)
+// ============================================================
+console.log('\n=== CHECK 6: Ruta /api/wa/data (I10) ===');
+
+// 1. worker.js contiene "/api/wa/data" y "X-VM-Key" en esa ruta
+const hasApiWaData = worker.includes('/api/wa/data');
+const hasXVMKey = worker.includes('X-VM-Key');
+if (hasApiWaData && hasXVMKey) {
+  ok('worker.js contiene /api/wa/data y X-VM-Key');
+} else if (!hasApiWaData) {
+  gapMsg('Ruta /api/wa/data no presente aún (I02 en vuelo)');
+} else {
+  gapMsg('Ruta /api/wa/data presente pero falta X-VM-Key');
+}
+
+// 2. worker.js contiene 'waRaw/'
+if (worker.includes('waRaw/')) {
+  ok('worker.js referencia waRaw/ (Firestore)');
+} else {
+  gapMsg('waRaw/ no encontrado (I02 en vuelo)');
+}
+
+// 3. Validación de phone (normalizePhoneMX o equivalente cerca de la ruta)
+const hasNormalizePhone = /normalizePhoneMX/.test(worker);
+if (hasNormalizePhone) {
+  ok('Validación de teléfono detectada (normalizePhoneMX)');
+} else {
+  // Buscar alternativas comunes de normalización
+  const altPhoneNorm = /phone\s*=\s*[^;]*replace\(|normalizePhone|cleanPhone|sanitizePhone/.test(worker);
+  if (altPhoneNorm) {
+    ok('Validación de teléfono detectada (patrón alternativo)');
+  } else {
+    gapMsg('Normalización de teléfono no confirmada por contenido (GAP)');
+  }
+}
+
+// 4. 503/ok:false cuando falta FIREBASE_SERVICE_ACCOUNT
+const hasStorageNotConfigured = /almacenamiento no configurado|storage not configured|FIREBASE_SERVICE_ACCOUNT/.test(worker);
+if (hasStorageNotConfigured) {
+  ok('Manejo de almacenamiento no configurado detectado');
+} else {
+  gapMsg('Manejo de FIREBASE_SERVICE_ACCOUNT faltante no confirmado (GAP)');
+}
+
+// 5. NO fetch a 'eminus.uv.mx' — si aparece Y ya hay waRaw/ o /api/wa/data → FAIL
+const hasEminusFetch = /eminus\.uv\.mx/.test(worker);
+if (hasEminusFetch) {
+  if (hasApiWaData || worker.includes('waRaw/')) {
+    bad('fetch a eminus.uv.mx presente junto a waRaw//api/wa/data — resto de I02 no limpiado');
+  } else {
+    gapMsg('fetch a eminus.uv.mx presente (I02 en vuelo, sin aterrizar waRaw/)');
+  }
+} else {
+  ok('Sin fetch a eminus.uv.mx (cerebro no fetchea)');
+}
+
+// ============================================================
 // RESUMEN
 // ============================================================
 console.log('\n=== RESUMEN ===');

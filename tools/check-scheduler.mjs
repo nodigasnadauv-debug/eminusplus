@@ -23,18 +23,24 @@ const checks = [
     'America/Mexico_City',
     'getActividadesEstudiante'
   ]},
+  // worker.js — I08: debe leer waRaw/ y NO fetchear eminus.uv.mx
+  { file: 'worker.js', custom: 'i08WorkerCheck' },
 
   // api/ep.js
   { file: 'api/ep.js', patterns: [
     'FIREBASE_SERVICE_ACCOUNT'
   ]},
 
-  // tools/vm-cycle.mjs
+  // tools/vm-cycle.mjs — rediseño VM-fetch (I08)
   { file: 'tools/vm-cycle.mjs', patterns: [
     'X-VM-Key',
     '/api/wa/cycle',
     '/api/sendText',
-    'VM_CYCLE_SECRET'
+    'VM_CYCLE_SECRET',
+    'eminus.uv.mx',         // 1. VM fetchea Eminus
+    '/api/wa/data',         // 2. Reporta al cerebro
+    'EMINUS_TOKEN',         // 3. Menciona EMINUS_TOKEN (env o /etc/ep-eminus-token)
+    '/etc/ep-eminus-token'  // 3b. Ruta archivo token
   ]},
 
   // dist/background.js
@@ -91,19 +97,75 @@ function checkFile(filepath, patterns, options = {}) {
   return { status: 'FAIL', results };
 }
 
+// Custom check for worker.js I08: must read waRaw/ and NOT fetch eminus.uv.mx
+function i08WorkerCheck(filepath) {
+  const fullPath = path.join(ROOT, filepath);
+  if (!fs.existsSync(fullPath)) {
+    return { status: 'GAP', missing: ['FILE_NOT_FOUND'] };
+  }
+  const content = fs.readFileSync(fullPath, 'utf-8');
+  
+  // Check for waRaw/ presence (reads reported data)
+  const hasWaRaw = content.includes('waRaw/');
+  
+  // Check for eminus.uv.mx fetch OUTSIDE comments
+  // Remove single-line and multi-line comments first
+  const codeOnly = content
+    .replace(/\/\/.*$/gm, '')           // Remove // comments
+    .replace(/\/\*[\s\S]*?\*\//g, '');  // Remove /* */ comments
+  
+  // Look for fetch patterns to eminus.uv.mx in code (not comments)
+  const fetchPatterns = [
+    /fetch\s*\(\s*['"`]https?:\/\/eminus\.uv\.mx/,
+    /fetch\s*\(\s*['"`]https?:\/\/[^'"`]*eminus\.uv\.mx/,
+    /eminus\.uv\.mx\/eminusapi/,
+    /eminus\.uv\.mx\/eminus4/
+  ];
+  
+  let hasEminusFetch = false;
+  for (const pattern of fetchPatterns) {
+    if (pattern.test(codeOnly)) {
+      hasEminusFetch = true;
+      break;
+    }
+  }
+  
+  // Decision logic per spec:
+  // - OK if has waRaw/ (reads reported data)
+  // - FAIL if has eminus.uv.mx fetch in code (0 occurrences outside comments)
+  // - GAP if neither waRaw/ nor eminus.uv.mx fetch (I02 in flight)
+  
+  if (hasWaRaw && !hasEminusFetch) {
+    return { status: 'OK', results: [{ pattern: 'waRaw/ (reads)', found: true }, { pattern: 'eminus.uv.mx fetch (none)', found: true }] };
+  }
+  if (hasEminusFetch) {
+    return { status: 'FAIL', results: [{ pattern: 'waRaw/ (reads)', found: hasWaRaw }, { pattern: 'eminus.uv.mx fetch in code (FORBIDDEN)', found: true }] };
+  }
+  // Neither present - I02 in flight
+  return { status: 'GAP', results: [{ pattern: 'waRaw/ (reads)', found: false }, { pattern: 'eminus.uv.mx fetch', found: false }] };
+}
+
 async function main() {
   let hasFail = false;
   const summary = [];
 
-  for (const { file, patterns, orMode } of checks) {
-    const result = checkFile(file, patterns, { orMode });
+  for (const check of checks) {
+    let result;
+    if (check.custom === 'i08WorkerCheck') {
+      result = i08WorkerCheck(check.file);
+    } else {
+      const { file, patterns, orMode } = check;
+      result = checkFile(file, patterns, { orMode });
+    }
+    
     let line = '';
     if (result.status === 'OK') {
-      line = `OK  ${file}`;
+      line = `OK  ${check.file}`;
     } else if (result.status === 'GAP') {
-      line = `GAP ${file} — ${result.missing.join(', ')}`;
+      const missing = result.missing || result.results.filter(r => !r.found).map(r => r.pattern);
+      line = `GAP ${check.file} — ${missing.join(', ')}`;
     } else {
-      line = `FAIL ${file}`;
+      line = `FAIL ${check.file}`;
       hasFail = true;
       for (const r of result.results) {
         if (!r.found) line += `\n      MISSING: ${r.pattern}`;

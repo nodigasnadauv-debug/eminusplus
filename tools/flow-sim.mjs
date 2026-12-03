@@ -13,6 +13,7 @@ const RELAY_URL = 'https://eminusplus.vercel.app';
 function parseArgs() {
   const args = process.argv.slice(2);
   const opts = {};
+  let positional = null;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') {
@@ -28,46 +29,96 @@ function parseArgs() {
       } else {
         opts[key] = true;
       }
+    } else if (!positional) {
+      positional = arg;
     }
   }
+  if (positional) opts._cmd = positional;
   return opts;
 }
 
 function printHelp() {
   console.log(`
-Uso: node tools/flow-sim.mjs --phone <num> [opciones]
+Uso: node tools/flow-sim.mjs [comando] [opciones]
 
-Requerido:
-  --phone <number>     Teléfono (ej. 5512345678 o +52 1 55 1234 5678)
+Comandos:
+  (sin comando)        E2E flow completo: enroll → verify → account → send → unregister → state (VM)
+  data                 Simula paso VM→datos→ciclo: POST /api/wa/data → GET/POST /api/wa/cycle
 
-Opcional:
-  --secret <string>    WAHA_RELAY_SECRET (HMAC secret para OTP/token)
-  --vmsecret <string>  VM secret para /api/wa/state (X-VM-Key)
-  --code <string>      Código OTP a usar en lugar de calcular (si no hay --secret)
-  --skip-send          Saltar paso /api/wa/send (no envía WhatsApp real)
-  --origin <string>    Origen extensión (default: ${DEFAULT_ORIGIN})
-  --relay-url <string> URL base del relay (default: ${RELAY_URL})
-  --help, -h           Mostrar esta ayuda
+E2E flow (sin comando):
+  Requerido:
+    --phone <number>     Teléfono (ej. 5512345678 o +52 1 55 1234 5678)
+  Opcional:
+    --secret <string>    WAHA_RELAY_SECRET (HMAC secret para OTP/token)
+    --vmsecret <string>  VM secret para /api/wa/state (X-VM-Key)
+    --code <string>      Código OTP a usar en lugar de calcular (si no hay --secret)
+    --skip-send          Saltar paso /api/wa/send (no envía WhatsApp real)
+    --origin <string>    Origen extensión (default: ${DEFAULT_ORIGIN})
+    --relay-url <string> URL base del relay (default: ${RELAY_URL})
+    --help, -h           Mostrar esta ayuda
 
-Variables de entorno alternativas:
+Modo data:
+  Requerido (variables de entorno):
+    VM_CYCLE_SECRET      Secreto VM para X-VM-Key en /api/wa/data y /api/wa/cycle
+    RELAY_URL            URL base del relay (override --relay-url)
+  Opcional:
+    --relay-url <string> URL base del relay (default: ${RELAY_URL})
+
+Variables de entorno alternativas (E2E flow):
   RELAY_OTP_SECRET, WAHA_RELAY_SECRET  → --secret
   VM_SECRET, WM_VM_SECRET, EP_VM_SECRET → --vmsecret
+
+Variables de entorno (modo data):
+  EP_SIM=1               Activa modo data (alternativa al comando 'data')
+  VM_CYCLE_SECRET        Secreto VM (requerido)
+  RELAY_URL              URL base (requerido)
 `);
 }
 
 const opts = parseArgs();
-const PHONE = normalizePhoneMX(opts.phone);
-if (!PHONE) {
-  console.error('❌ Teléfono inválido. Usa formato 5512345678 o +52 1 55 1234 5678');
-  process.exit(1);
-}
 
-const SECRET = opts.secret || process.env.RELAY_OTP_SECRET || process.env.WAHA_RELAY_SECRET;
-const VM_SECRET = opts.vmsecret || process.env.VM_SECRET || process.env.WM_VM_SECRET || process.env.EP_VM_SECRET;
-const OTP_CODE = opts.code;
-const SKIP_SEND = opts.skipSend === true || opts.skipSend === 'true' || opts['skip-send'] === true || opts['skip-send'] === 'true';
-const ORIGIN = opts.origin || DEFAULT_ORIGIN;
-const BASE_URL = opts.relayUrl || opts['relay-url'] || RELAY_URL;
+// Detectar modo data: comando 'data' o variable EP_SIM=1
+const IS_DATA_MODE = opts._cmd === 'data' || process.env.EP_SIM === '1';
+
+const BASE_URL = opts.relayUrl || opts['relay-url'] || process.env.RELAY_URL || RELAY_URL;
+
+if (IS_DATA_MODE) {
+  // Modo data: requiere VM_CYCLE_SECRET y RELAY_URL
+  const VM_CYCLE_SECRET = process.env.VM_CYCLE_SECRET;
+  if (!VM_CYCLE_SECRET) {
+    console.error('❌ Falta VM_CYCLE_SECRET (requerido para modo data)');
+    process.exit(2);
+  }
+  if (!BASE_URL || BASE_URL === RELAY_URL) {
+    // Allow default RELAY_URL but warn if not explicitly set via env
+    if (!process.env.RELAY_URL) {
+      console.error('❌ Falta RELAY_URL en variables de entorno (requerido para modo data)');
+      process.exit(2);
+    }
+  }
+  runDataMode(BASE_URL, VM_CYCLE_SECRET).catch(e => {
+    console.error('Error fatal:', e);
+    process.exit(1);
+  });
+} else {
+  // Modo E2E original: requiere --phone
+  const PHONE = normalizePhoneMX(opts.phone);
+  if (!PHONE) {
+    console.error('❌ Teléfono inválido. Usa formato 5512345678 o +52 1 55 1234 5678');
+    process.exit(1);
+  }
+
+  const SECRET = opts.secret || process.env.RELAY_OTP_SECRET || process.env.WAHA_RELAY_SECRET;
+  const VM_SECRET = opts.vmsecret || process.env.VM_SECRET || process.env.WM_VM_SECRET || process.env.EP_VM_SECRET;
+  const OTP_CODE = opts.code;
+  const SKIP_SEND = opts.skipSend === true || opts.skipSend === 'true' || opts['skip-send'] === true || opts['skip-send'] === 'true';
+  const ORIGIN = opts.origin || DEFAULT_ORIGIN;
+
+  run(SECRET, VM_SECRET, OTP_CODE, SKIP_SEND, ORIGIN, BASE_URL, PHONE).catch(e => {
+    console.error('Error fatal:', e);
+    process.exit(1);
+  });
+}
 
 let step = 0;
 let failedStep = null;
@@ -128,59 +179,63 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 
-async function post(path, body, extraHeaders = {}, timeoutMs = 10000) {
-  const url = `${BASE_URL}${path}`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Origin': ORIGIN,
-        ...extraHeaders
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-    const text = await res.text().catch(() => '');
-    let json;
-    try { json = JSON.parse(text); } catch { json = { raw: text }; }
-    return { status: res.status, ok: res.ok, json, raw: text };
-  } catch (e) {
-    if (e.name === 'AbortError' || e.code === 'ECONNABORTED') {
-      return { status: 0, ok: false, json: { error: 'timeout' }, raw: 'timeout' };
+function makePost(baseUrl, origin) {
+  return async function post(path, body, extraHeaders = {}, timeoutMs = 10000) {
+    const url = `${baseUrl}${path}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Origin': origin,
+          ...extraHeaders
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+      const text = await res.text().catch(() => '');
+      let json;
+      try { json = JSON.parse(text); } catch { json = { raw: text }; }
+      return { status: res.status, ok: res.ok, json, raw: text };
+    } catch (e) {
+      if (e.name === 'AbortError' || e.code === 'ECONNABORTED') {
+        return { status: 0, ok: false, json: { error: 'timeout' }, raw: 'timeout' };
+      }
+      throw e;
+    } finally {
+      clearTimeout(timeout);
     }
-    throw e;
-  } finally {
-    clearTimeout(timeout);
-  }
+  };
 }
 
-async function get(path, extraHeaders = {}, timeoutMs = 10000) {
-  const url = `${BASE_URL}${path}`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'Origin': ORIGIN,
-        ...extraHeaders
-      },
-      signal: controller.signal
-    });
-    const text = await res.text().catch(() => '');
-    let json;
-    try { json = JSON.parse(text); } catch { json = { raw: text }; }
-    return { status: res.status, ok: res.ok, json, raw: text };
-  } catch (e) {
-    if (e.name === 'AbortError' || e.code === 'ECONNABORTED') {
-      return { status: 0, ok: false, json: { error: 'timeout' }, raw: 'timeout' };
+function makeGet(baseUrl, origin) {
+  return async function get(path, extraHeaders = {}, timeoutMs = 10000) {
+    const url = `${baseUrl}${path}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'Origin': origin,
+          ...extraHeaders
+        },
+        signal: controller.signal
+      });
+      const text = await res.text().catch(() => '');
+      let json;
+      try { json = JSON.parse(text); } catch { json = { raw: text }; }
+      return { status: res.status, ok: res.ok, json, raw: text };
+    } catch (e) {
+      if (e.name === 'AbortError' || e.code === 'ECONNABORTED') {
+        return { status: 0, ok: false, json: { error: 'timeout' }, raw: 'timeout' };
+      }
+      throw e;
+    } finally {
+      clearTimeout(timeout);
     }
-    throw e;
-  } finally {
-    clearTimeout(timeout);
-  }
+  };
 }
 
 function logStep(name, ok, status, body) {

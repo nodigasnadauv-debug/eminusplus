@@ -106,6 +106,7 @@ _Mensaje automático de Eminus Plus_
 | Error 4xx | Sesión WAHA no está en `WORKING` | En WAHA: `GET /api/sessions` → re-emparejar si es `FAILED` |
 | Error de red / timeout (interno) | Tailscale desconectado | `tailscale status` y conectividad a la IP de Tailscale |
 | Mensaje no llega (201) | Número mal formado / JID inválido | Diagnosticar con `node tools/waha-diagnose.mjs --phone <10 dígitos>` |
+| "Avisar tareas nuevas" activo pero nunca llega WhatsApp; ciclo devuelve cola vacía; debug muestra eminusStatus 0 / error "internal error" | Vercel Edge rechaza fetch a Eminus (certificado self-signed de eminus.uv.mx); la VM fetchea y reporta al cerebro | 1) VM: `curl -sk -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" https://eminus.uv.mx/eminusapi/api/Cursos/getAllCourses` → debe dar 200<br>2) Si 401: token expirado → tocar chip en extensión (refresca waAccts) y actualizar EMINUS_TOKEN del crontab<br>3) Si doc `waRaw/<phone>` no existe o `updatedAt` viejo: VM no reporta → revisar crontab y `~/ep-cycle.log` |
 
 ## Por qué a veces no llega el mensaje
 

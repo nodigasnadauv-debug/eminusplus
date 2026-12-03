@@ -1,5 +1,50 @@
 # Runbook de despliegue del túnel y secretos
 
+## Arquitectura actual (VM fetchea, cerebro evalúa)
+
+### Flujo de datos
+```
+VM (cron 07-23, hora en punto, America/Mexico_City)
+    │
+    ├─► fetch Eminus (curl -k  /  NODE_TLS_REJECT_UNAUTHORIZED=0)
+    │       └─► courses + activities  (EMINUS_TOKEN en header)
+    │
+    ├─► POST /api/wa/data  (VM_CYCLE_SECRET en header)
+    │       └─► Firestore  waRaw/<phone>  (documento por usuario)
+    │
+    └─► /api/wa/cycle  (cerebro)
+            └─► lee waRaw, evalúa, arma cola
+            └─► POST localhost:3000/api/send  (WAHA)
+                    └─► WhatsApp
+```
+
+### Por qué este diseño
+- **Eminus (eminus.uv.mx) usa certificado self-signed**.
+- **Vercel Edge rechaza el fetch** con "internal error" (no permite `NODE_TLS_REJECT_UNAUTHORIZED=0`).
+- **La VM (GCP) sí puede** con `curl -k` o `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+- Separación de responsabilidades: la VM solo recolecta y reporta; el cerebro solo evalúa desde `waRaw` y envía la cola.
+
+### Qué requiere el crontab (VM)
+| Variable                  | Origen / Notas                              | Obligatoria |
+|---------------------------|---------------------------------------------|-------------|
+| `EMINUS_TOKEN`            | Token de acceso a la API de Eminus          | **Sí** (sin token solo funcionan recordatorios puros) |
+| `VM_CYCLE_SECRET`         | Shared secret para autenticar `POST /api/wa/data` | Sí |
+| `WAHA_API_KEY`            | API key de WAHA (para health checks internos) | Sí |
+| `RELAY_URL`               | URL del relay (Worker/Vercel) para reportar | Sí |
+
+Cron (cada hora en punto, 07-23, zona `America/Mexico_City`):
+```cron
+0 7-23 * * * /usr/local/bin/vm-cycle.sh >> /var/log/vm-cycle.log 2>&1
+```
+
+### Renovación del token Eminus
+- El token expira / se renueva al **tocar un chip en la extensión del navegador** del usuario.
+- Eso refresca el token en la cuenta Firestore (`waAccts/<phone>.eminusToken`).
+- El crontab debe leer el token actualizado desde **`/etc/ep-eminus-token`** (archivo que la VM sincroniza/puebla) o actualizarse manualmente.
+- Sin `EMINUS_TOKEN` vigente, el ciclo de la VM solo procesa recordatorios internos; **no trae cursos/actividades nuevos**.
+
+---
+
 ## 1. Objetivo
 WAHA vive en una VM sin IP pública; el relay (Worker de Cloudflare / Vercel) necesita alcanzarlo por HTTPS. Se usa **Cloudflare Tunnel (cloudflared) quick tunnel**, gratis y sin cuenta.
 

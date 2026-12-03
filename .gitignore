@@ -5,3 +5,8 @@ node_modules/
 .DS_Store
 .vercel
 .env*
+
+# Eminus tokens
+.eminus-token
+*.token
+tools/*.local.*

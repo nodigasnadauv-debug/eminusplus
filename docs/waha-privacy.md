@@ -28,3 +28,16 @@ Quien tenga una copia de la extensión **Y** acceso a tu red Tailscale podría u
 
 ## Verificación rápida de quién puede llegar
 Desde otra máquina **fuera del tailnet**, `curl` al puerto 3000 debe fallar.
+
+## Datos sensibles que guardamos
+
+| Dato | Qué es | Para qué sirve | Caducidad / Renovación | Quién lo lee |
+|------|--------|----------------|------------------------|--------------|
+| `eminusToken` (Firestore `waAccts/<phone>`, campo `eminusToken`) | JWT de sesión del usuario en Eminus | Permite al servidor consultar tareas del usuario en Eminus | Expira con la sesión de Eminus; se renueva al tocar el chip en "Avisos activos" de la extensión o por auto-login si se habilita | Solo el cerebro / la VM |
+| Token de sesión WhatsApp (`X-EP-Token`, archivo `.relay-token.json`) | Token de autenticación WAHA (30 días) | Mantiene la sesión de WhatsApp Web activa sin re-escanear QR | 30 días; se renueva automáticamente al reconectar | Solo el cerebro / la VM |
+| Recordatorios (`waRems`) | Preferencias y horarios de recordatorios del usuario | Programar envíos de recordatorios por WhatsApp | Persistente hasta que el usuario los elimina | Solo el cerebro / la VM |
+| Actividades vistas (`waSeen`) | IDs de tareas/actividades ya notificadas | Evitar notificaciones duplicadas | Persistente; se limpia por TTL o manualmente | Solo el cerebro / la VM |
+
+> **Nota de privacidad**: Ningún dato se comparte con terceros. Firestore pertenece al proyecto `eminusplus` (región por defecto). Los mensajes de WhatsApp se envían **solo al número del propio usuario**.
+
+> **Higiene recomendada**: No commitear tokens. El archivo `.eminus-token` está en `.gitignore` para evitar filtraciones accidentales.

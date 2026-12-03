@@ -327,6 +327,31 @@ for (const s of mainReminderUI) {
   else gap(`dist/main.js NO tiene UI recordatorios: "${s}" (H01)`);
 }
 
+// 13. I03 — worker.js NO fetchea 'eminus.uv.mx' (cero ocurrencias; ignora /api/miuv/)
+// Contar fetch a eminus.uv.mx que NO estén en comentarios y NO sean /api/miuv/
+const fetchEminusRegex = /fetch\(["']https?:\/\/eminus\.uv\.mx[^"')]*["']/g;
+const eminusFetches = [...worker.matchAll(fetchEminusRegex)];
+const filteredEminusFetches = eminusFetches.filter(m => !m[0].includes('/api/miuv/'));
+if (filteredEminusFetches.length === 0) {
+  pass('worker.js no fetchea eminus.uv.mx (0 ocurrencias fuera de /api/miuv/)');
+} else {
+  flunk(`worker.js SÍ fetchea eminus.uv.mx (${filteredEminusFetches.length} ocurrencias fuera de /api/miuv/) — I03 requiere 0`);
+}
+
+// 14. I03 — worker.js DEBE contener '/api/wa/data' y 'waRaw/'
+for (const required of ['/api/wa/data', 'waRaw/']) {
+  if (worker.includes(required)) pass(`worker.js contiene ${required}`);
+  else flunk(`worker.js NO contiene ${required} — I03 requiere ambos`);
+}
+
+// 15. I03 — tools/vm-cycle.mjs DEBE contener 'eminus.uv.mx' (sí fetchea) y '/api/wa/data' (reporta)
+// I01/I02 en vuelo → GAP si falta
+const vmCycle = read(path.join(ROOT, 'tools', 'vm-cycle.mjs'));
+for (const required of ['eminus.uv.mx', '/api/wa/data']) {
+  if (vmCycle.includes(required)) pass(`tools/vm-cycle.mjs contiene ${required}`);
+  else gap(`tools/vm-cycle.mjs NO contiene ${required} (I01/I02 en vuelo)`);
+}
+
 console.log(`\n--- Resumen ---`);
 console.log(`OK: ${ok}  |  FAIL: ${fail}  |  GAPS: ${gaps.length}`);
 if (gaps.length) {

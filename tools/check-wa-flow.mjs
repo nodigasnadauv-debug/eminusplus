@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Verificador del contrato del flujo unificado WA (Feature D03)
+// Verificador del contrato del flujo unificado WA (Feature D03 + I15)
 // Uso: node tools/check-wa-flow.mjs
 // Exit: 0 = OK, 1 = FAIL
 
@@ -9,6 +9,8 @@ import path from 'path';
 const ROOT = path.resolve('C:\\Users\\Yezer\\Documents\\GitHub\\eminusplus');
 const MAIN_JS = path.join(ROOT, 'dist', 'main.js');
 const BG_JS = path.join(ROOT, 'dist', 'background.js');
+const WORKER_JS = path.join(ROOT, 'worker.js');
+const VM_CYCLE_MJS = path.join(ROOT, 'tools', 'vm-cycle.mjs');
 
 let hasFail = false;
 let gaps = [];
@@ -160,6 +162,56 @@ for (const act of actions) {
   } else {
     check(`Acción "${act}" (no usada en main.js)`, true); // No es requisito si no se usa
   }
+}
+
+// === I15: Checks del rediseño en vuelo (worker.js + vm-cycle.mjs) ===
+console.log('\n=== I15: worker.js - endpoint /api/wa/data y waRaw/ ===');
+const worker = read(WORKER_JS);
+const vmCycle = read(VM_CYCLE_MJS);
+
+if (!worker) {
+  console.log('[GAP] worker.js no encontrado (I02 en vuelo)');
+} else {
+  // 1. OK si worker.js contiene '/api/wa/data' y 'waRaw/'. GAP si no aparecen.
+  const hasApiWaData = worker.includes('/api/wa/data');
+  const hasWaRaw = worker.includes('waRaw/');
+  check('worker.js tiene endpoint /api/wa/data', hasApiWaData, 'GAP');
+  check('worker.js usa waRaw/', hasWaRaw, 'GAP');
+
+  // 2. OK si worker.js NO contiene fetch a 'eminus.uv.mx' fuera de comentarios.
+  // FAIL si aparece 'eminus.uv.mx' Y también aparece 'waRaw/' (I02 aterrizó y quedó fetch colgado).
+  // Buscar fetch a eminus.uv.mx fuera de comentarios (líneas que no empiecen con //)
+  const lines = worker.split('\n');
+  let hasEminusFetch = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//')) continue;
+    if (trimmed.includes('eminus.uv.mx') && (trimmed.includes('fetch(') || trimmed.includes('fetch('))) {
+      hasEminusFetch = true;
+      break;
+    }
+  }
+  if (hasEminusFetch && hasWaRaw) {
+    check('worker.js NO tiene fetch a eminus.uv.mx (legacy colgado)', false, 'FAIL');
+  } else {
+    check('worker.js NO tiene fetch a eminus.uv.mx (legacy colgado)', true);
+  }
+
+  // 3. OK si worker.js contiene los 4 `queue.push` con `text: buildWaText(`
+  const queuePushMatches = worker.match(/queue\.push\s*\(\s*\{[^}]*text\s*:\s*buildWaText\(/g);
+  const queuePushCount = queuePushMatches ? queuePushMatches.length : 0;
+  check(`worker.js tiene 4 queue.push con buildWaText (encontrados: ${queuePushCount})`, queuePushCount === 4, 'FAIL');
+}
+
+console.log('\n=== I15: tools/vm-cycle.mjs - getAllCourses y /api/wa/data ===');
+if (!vmCycle) {
+  console.log('[GAP] tools/vm-cycle.mjs no encontrado');
+} else {
+  // 4. OK si tools/vm-cycle.mjs contiene 'getAllCourses' y '/api/wa/data'
+  const hasGetAllCourses = vmCycle.includes('getAllCourses');
+  const hasApiWaDataInVm = vmCycle.includes('/api/wa/data');
+  check('vm-cycle.mjs tiene getAllCourses', hasGetAllCourses, 'FAIL');
+  check('vm-cycle.mjs llama a /api/wa/data', hasApiWaDataInVm, 'FAIL');
 }
 
 console.log('\n=== Resumen ===');

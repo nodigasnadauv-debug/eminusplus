@@ -226,6 +226,120 @@ async function firestoreDelete(projectId, token) {
   console.log('OK    delete: document removed');
 }
 
+async function checkWaRawCollection(projectId, token) {
+  console.log('\n=== waRaw Collection Check ===\n');
+  
+  const phone = '5212283119258';
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/waRaw/${phone}`;
+  const listUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/waRaw?pageSize=1`;
+
+  let hasDoc = false;
+  let docData = null;
+  let docUpdateTime = null;
+
+  // Try to read the specific document first
+  try {
+    const res = await fetch(docUrl, {
+      method: 'GET',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (res.ok) {
+      const bodyText = await res.text();
+      const body = JSON.parse(bodyText);
+      hasDoc = true;
+      docData = body.fields;
+      docUpdateTime = body.updateTime;
+      console.log(`OK    waRaw/${phone}: document exists`);
+    } else if (res.status === 404) {
+      console.log(`GAP   waRaw/${phone}: document not found, checking collection...`);
+    } else {
+      const bodyText = await res.text();
+      console.error(`FAIL  waRaw/${phone}: HTTP ${res.status}`);
+      console.error(bodyText);
+      exit(1);
+    }
+  } catch (err) {
+    console.error(`FAIL  waRaw/${phone}: Network error - ${err.message}`);
+    exit(1);
+  }
+
+  // If specific doc not found, list collection to check for any docs
+  if (!hasDoc) {
+    try {
+      const res = await fetch(listUrl, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (res.ok) {
+        const bodyText = await res.text();
+        const body = JSON.parse(bodyText);
+        if (body.documents && body.documents.length > 0) {
+          hasDoc = true;
+          const firstDoc = body.documents[0];
+          docData = firstDoc.fields;
+          docUpdateTime = firstDoc.updateTime;
+          const docName = firstDoc.name.split('/').pop();
+          console.log(`OK    waRaw/${docName}: document exists (collection has >=1 doc)`);
+        } else {
+          console.error('FAIL  waRaw: collection is empty (no documents)');
+          exit(1);
+        }
+      } else {
+        const bodyText = await res.text();
+        console.error(`FAIL  waRaw list: HTTP ${res.status}`);
+        console.error(bodyText);
+        exit(1);
+      }
+    } catch (err) {
+      console.error(`FAIL  waRaw list: Network error - ${err.message}`);
+      exit(1);
+    }
+  }
+
+  // Check updatedAt freshness (< 2 hours)
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const now = Date.now();
+  
+  if (docUpdateTime) {
+    const updateMs = new Date(docUpdateTime).getTime();
+    const ageMs = now - updateMs;
+    const ageHours = (ageMs / (1000 * 60 * 60)).toFixed(2);
+    
+    if (ageMs < twoHoursMs) {
+      console.log(`OK    updatedAt: fresh (${ageHours}h ago)`);
+    } else {
+      console.log(`GAP   updatedAt: stale (${ageHours}h ago, threshold 2h)`);
+    }
+  } else {
+    console.log('GAP   updatedAt: field missing or not set');
+  }
+
+  // Check courses and activities arrays exist
+  if (docData) {
+    const hasCourses = docData.courses && docData.courses.arrayValue !== undefined;
+    const hasActivities = docData.activities && docData.activities.arrayValue !== undefined;
+    
+    if (hasCourses) {
+      const courseCount = docData.courses.arrayValue?.values?.length || 0;
+      console.log(`OK    courses: array exists (${courseCount} items)`);
+    } else {
+      console.log('GAP   courses: field missing or not an array');
+    }
+    
+    if (hasActivities) {
+      const activityCount = docData.activities.arrayValue?.values?.length || 0;
+      console.log(`OK    activities: array exists (${activityCount} items)`);
+    } else {
+      console.log('GAP   activities: field missing or not an array');
+    }
+  }
+
+  console.log('\n=== waRaw Summary ===');
+  exit(0);
+}
+
 async function main() {
   console.log('=== Firestore Smoke Test ===\n');
 
@@ -246,7 +360,9 @@ async function main() {
   await firestoreDelete(sa.project_id, token);
 
   console.log('\n=== ALL STEPS PASSED ===');
-  exit(0);
+  
+  console.log('\n--- Step 5: waRaw Collection Check ---');
+  await checkWaRawCollection(sa.project_id, token);
 }
 
 main().catch(err => {

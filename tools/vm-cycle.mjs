@@ -1,12 +1,28 @@
 // vm-cycle.mjs — VM cycle runner for eminusplus
 // Usage: node vm-cycle.mjs
 // Env: VM_CYCLE_SECRET (required), WAHA_URL (default http://localhost:3000), WAHA_API_KEY (required), RELAY_URL (default https://eminusplus.vercel.app)
+//      EMINUS_TOKEN (optional) — token de sesión Eminus para descargar cursos/actividades (self-signed cert)
+//      EP_PHONE (optional) — teléfono destino (default 5212283119258)
+// Certificado self-signed: Node ignora validación TLS
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const REQUIRED_ENV = ['VM_CYCLE_SECRET', 'WAHA_API_KEY'];
 const DEFAULTS = {
   WAHA_URL: 'http://localhost:3000',
   RELAY_URL: 'https://eminusplus.vercel.app'
 };
+
+async function readTokenFromFile() {
+  const paths = ['/tmp/ep-token', '/etc/ep-eminus-token'];
+  const fs = await import('fs');
+  for (const p of paths) {
+    try {
+      const t = fs.readFileSync(p, 'utf8').trim();
+      if (t) return t;
+    } catch { /* ignore */ }
+  }
+  return null;
+}
 
 function getEnv() {
   const missing = REQUIRED_ENV.filter(k => !process.env[k]);
@@ -36,6 +52,78 @@ async function fetchWithTimeout(url, options, timeoutMs) {
 async function main() {
   const env = getEnv();
   // El backend exige el origen de la extensión en todas las rutas /api/*
+
+  // PASO 0: Fetch cursos y actividades de Eminus (antes del ciclo normal)
+  const token = process.env.EMINUS_TOKEN || await readTokenFromFile();
+  if (token) {
+    const eminusBase = 'https://eminus.uv.mx/eminusapi/api';
+    const eminusHeaders = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+    let courses = [];
+    let activities = [];
+
+    try {
+      // 0a) Obtener todos los cursos
+      const coursesRes = await fetchWithTimeout(`${eminusBase}/Cursos/getAllCourses`, {
+        method: 'GET',
+        headers: eminusHeaders
+      }, 20000);
+
+      if (coursesRes.ok) {
+        const coursesData = await coursesRes.json().catch(() => []);
+        if (Array.isArray(coursesData)) {
+          courses = coursesData.map(c => ({ idCurso: c.idCurso, nombre: c.nombre || c.nombreCurso || c.nombreMateria || `Curso ${c.idCurso}` }));
+        }
+      } else {
+        console.warn(`Eminus getAllCourses: ${coursesRes.status} ${await coursesRes.text().catch(() => '')}`);
+      }
+    } catch (e) {
+      console.warn(`Eminus getAllCourses error: ${e.message}`);
+    }
+
+    // 0b) Obtener actividades por cada curso
+    for (const c of courses) {
+      try {
+        const actRes = await fetchWithTimeout(`${eminusBase}/Actividad/getActividadesEstudiante/${c.idCurso}`, {
+          method: 'GET',
+          headers: eminusHeaders
+        }, 20000);
+
+        if (actRes.ok) {
+          const actData = await actRes.json().catch(() => []);
+          if (Array.isArray(actData)) {
+            activities.push(...actData.map(a => ({ ...a, idCurso: c.idCurso })));
+          }
+        } else {
+          console.warn(`Eminus getActividadesEstudiante/${c.idCurso}: ${actRes.status} ${await actRes.text().catch(() => '')}`);
+        }
+      } catch (e) {
+        console.warn(`Eminus getActividadesEstudiante/${c.idCurso} error: ${e.message}`);
+      }
+    }
+
+    // 0c) POST al cerebro con cursos y actividades (best-effort)
+    const phone = process.env.EP_PHONE || '5212283119258';
+    const relayHeaders = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json', 'Origin': 'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf' };
+    try {
+      const dataRes = await fetchWithTimeout(`${env.RELAY_URL}/api/wa/data`, {
+        method: 'POST',
+        headers: relayHeaders,
+        body: JSON.stringify({ phone, courses, activities })
+      }, 20000);
+
+      if (!dataRes.ok) {
+        console.warn(`POST /api/wa/data: ${dataRes.status} ${await dataRes.text().catch(() => '')}`);
+      } else {
+        console.log(`Eminus sync: ${courses.length} cursos, ${activities.length} actividades → cerebro OK`);
+      }
+    } catch (e) {
+      console.warn(`POST /api/wa/data error (best-effort, continuando): ${e.message}`);
+    }
+  } else {
+    console.log('Sin EMINUS_TOKEN — saltando sync Eminus, ciclo normal continúa');
+  }
+
+  // 1) Fetch cycle queue from brain
   // Nuevo ID (actualizado tras rebuild/migración). Comentario: el viejo era hhmkanfafjomoffacpahenjnehfcnhaj.
   const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json', 'Origin': 'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf' };
 
@@ -156,3 +244,10 @@ main().catch(e => {
   console.error(`Error inesperado: ${e.message}`);
   process.exit(1);
 });
+
+// CRONTAB (VM) — la VM debe ejecutar este script cada 15 min con EMINUS_TOKEN:
+// # /etc/cron.d/ep-cycle
+// */15 * * * * root EMINUS_TOKEN=$(cat /etc/ep-eminus-token) VM_CYCLE_SECRET=... WAHA_API_KEY=... RELAY_URL=https://eminusplus.vercel.app /usr/bin/node /opt/eminusplus/tools/vm-cycle.mjs >> /var/log/ep-cycle.log 2>&1
+//
+// Alternativa si el token está en variable de entorno del sistema:
+// */15 * * * * root VM_CYCLE_SECRET=... WAHA_API_KEY=... RELAY_URL=https://eminusplus.vercel.app EMINUS_TOKEN=$EMINUS_TOKEN /usr/bin/node /opt/eminusplus/tools/vm-cycle.mjs >> /var/log/ep-cycle.log 2>&1

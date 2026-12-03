@@ -13,6 +13,7 @@ La VM despierta cada hora (7am–11pm horario de México) → llama `POST /api/w
 | `VM_CYCLE_SECRET` | Secreto único por VM (generar con `openssl rand -hex 32`) |
 | `WAHA_API_KEY` | API key de la instancia WAHA local |
 | `RELAY_URL` | URL del relay en Vercel (default: `https://eminusplus.vercel.app`) |
+| `EMINUS_TOKEN` | Token de sesión de Eminus (accessToken). Se obtiene del localStorage del navegador en `eminus.uv.mx` (clave `accessToken`) o con `curl -sk https://eminus.uv.mx/...`. La VM lo usa para descargar cursos/actividades (la VM **sí** valida el certificado self-signed); el cerebro en Vercel **no** puede por el mismo certificado. |
 
 ### En Vercel (Project Settings → Environment Variables)
 
@@ -29,10 +30,32 @@ La VM corre en UTC. Para ejecutar a horas locales de México (America/Mexico_Cit
 
 ```bash
 CRON_TZ=America/Mexico_City
+VM_CYCLE_SECRET=<secreto>
+WAHA_API_KEY=<api-key>
+RELAY_URL=https://eminusplus.vercel.app
+EMINUS_TOKEN=<token de Eminus del usuario>
 0 7-23 * * * cd /ruta/repo && /usr/bin/node tools/vm-cycle.mjs >> /var/log/ep-cycle.log 2>&1
 ```
 
 **Por qué hace falta**: `cron` usa la zona horaria del sistema (UTC en la VM). `CRON_TZ` le dice a cron que interprete `7-23` en la zona indicada. Alternativa: ejecutar `node` con `TZ=America/Mexico_City node tools/vm-cycle.mjs` dentro del comando.
+
+### Rediseño del ciclo (VM → Cerebro)
+
+El ciclo ahora **descarga cursos/actividades desde Eminus dentro de la VM** y se las manda al cerebro (Vercel) en la respuesta de `/api/wa/cycle`.
+
+- **Por qué en la VM**: la VM **sí** puede validar el certificado self-signed de `eminus.uv.mx` (tiene la CA local / `curl -sk` funciona). El cerebro en Vercel **no** puede por el mismo certificado (no hay forma de inyectar CA en el runtime de Vercel).
+- **Flujo**: VM despierta → usa `EMINUS_TOKEN` para llamar a la API de Eminus → obtiene cursos/actividades → hace `POST /api/wa/cycle` con ese payload → Vercel procesa y devuelve cola de WA → VM envía por WAHA local.
+
+### Renovación del token
+
+El `EMINUS_TOKEN` expira con la sesión de Eminus (~días/semanas). Para renovarlo:
+
+1. **Método manual**: tocar cualquier chip en la extensión de Chrome → la extensión refresca el token en la cuenta → copiar el nuevo `accessToken` del localStorage → actualizar el crontab (o `/etc/ep-eminus-token`).
+2. **Método con archivo (recomendado)**: guardar el token en `/etc/ep-eminus-token` (solo root, `chmod 600`) y en el crontab leerlo así:
+   ```bash
+   EMINUS_TOKEN=$(cat /etc/ep-eminus-token)
+   ```
+   Así basta actualizar el archivo sin editar el crontab.
 
 ## 4. Alternativa systemd timer
 

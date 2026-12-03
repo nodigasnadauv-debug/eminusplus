@@ -150,6 +150,7 @@ function usage() {
   console.log('  node tools/vault.js open <archivo> [--key "frase"]');
   console.log('  node tools/vault.js verify <archivo>');
   console.log('  node tools/vault.js seal-urls --key "frase" [--ver N]');
+  console.log('  node tools/vault.js check');
 }
 
 function main() {
@@ -236,6 +237,40 @@ function main() {
     for (const k of Object.keys(enc)) console.log("  " + k + ": '" + enc[k] + "',");
     console.log('};');
     console.log('// Guarda esta misma clave como secreto del servidor (nunca en el repo).');
+    return;
+  }
+  if (cmd === 'check') {
+    const { execSync } = require('child_process');
+    try {
+      const out = execSync('git ls-files', { encoding: 'utf8' });
+      const files = out.trim().split('\n').filter(Boolean);
+      const forbidden = [
+        '.eminus-token',
+        '.relay-token.json',
+        '.env',
+        '.env.local',
+        '.env.production',
+        '.env.development',
+        '.env.test',
+      ];
+      let found = false;
+      for (const f of files) {
+        const base = f.split(/[/\\]/).pop();
+        if (forbidden.includes(base) || base.endsWith('.token')) {
+          console.error('ARCHIVO PROHIBIDO TRACKEADO: ' + f);
+          found = true;
+        }
+      }
+      if (found) {
+        process.exit(1);
+      } else {
+        console.log('OK: 0 archivos prohibidos trackeados');
+        process.exit(0);
+      }
+    } catch (e) {
+      console.error('Error ejecutando git ls-files: ' + e.message);
+      process.exit(1);
+    }
     return;
   }
   usage();
