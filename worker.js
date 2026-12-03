@@ -130,7 +130,9 @@ async function fsDelDoc(env, path) {
 async function fsQuery(env, collection, field, op, value) {
   const base = fbBase(env); if (!base) return [];
   const token = await getFbAccessToken(env); if (!token) return [];
-  const body = { structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op, value: toFS(value) } } } };
+  // Firestore REST usa el enum del operador (EQUAL), no el '==' del SDK de JS
+  const opEnum = { '==': 'EQUAL', '!=': 'NOT_EQUAL', '<': 'LESS_THAN', '<=': 'LESS_THAN_OR_EQUAL', '>': 'GREATER_THAN', '>=': 'GREATER_THAN_OR_EQUAL', 'array-contains': 'ARRAY_CONTAINS', 'in': 'IN' }[op] || 'EQUAL';
+  const body = { structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op: opEnum, value: toFS(value) } } } };
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), 10000);
   try {
