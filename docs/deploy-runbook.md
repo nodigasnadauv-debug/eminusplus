@@ -168,3 +168,36 @@ sudo journalctl -u ep-tunnel -f
 ```
 
 > **Nota:** Si usas el método systemd manual (sin el script), el procedimiento manual anterior sigue aplicando.
+
+---
+
+## 10. Firebase — Configuración y migración desde Upstash
+
+### 10.1 Crear / usar proyecto en Firebase Console
+
+1. Ir a [console.firebase.google.com](https://console.firebase.google.com) → crear proyecto nuevo o seleccionar uno existente.
+2. **Configuración del proyecto** → **Cuentas de servicio** → **Generar nueva clave privada** → descarga un archivo JSON.
+3. En Vercel → **Environment Variables** → agregar `FIREBASE_SERVICE_ACCOUNT` con **el contenido completo del JSON en una sola línea**. Marcar **Production**.
+4. Activar **Firestore** en el proyecto (modo producción, región `us-central1` o la más cercana).
+
+### 10.2 Migración desde Upstash (si aplica)
+
+Si venís de Upstash:
+
+```bash
+# Dry-run (sin cambios, solo reporte)
+node tools/migrate-to-firestore.mjs --dry-run
+
+# Aplicar migración (requiere variables de Upstash en el entorno)
+node tools/migrate-to-firestore.mjs --apply
+```
+
+### 10.3 Redeploy
+
+Tras configurar `FIREBASE_SERVICE_ACCOUNT` y/o migrar datos:
+
+```bash
+vercel --prod
+```
+
+---

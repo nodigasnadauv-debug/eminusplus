@@ -18,15 +18,15 @@ const checks = [
     'onDue',
     'X-VM-Key',
     'WM_VM_SECRET',
-    'UPSTASH_REDIS_REST_URL',
+    'firestore.googleapis.com',
+    'FIREBASE_SERVICE_ACCOUNT',
     'America/Mexico_City',
     'getActividadesEstudiante'
   ]},
 
   // api/ep.js
   { file: 'api/ep.js', patterns: [
-    'UPSTASH_REDIS_REST_URL',
-    'UPSTASH_REDIS_REST_TOKEN'
+    'FIREBASE_SERVICE_ACCOUNT'
   ]},
 
   // tools/vm-cycle.mjs

@@ -18,8 +18,7 @@ function envFromProcess() {
     WAHA_RELAY_SECRET: (process.env && process.env.WAHA_RELAY_SECRET) || undefined,
     WM_VM_SECRET: (process.env && process.env.WM_VM_SECRET) || undefined,
     EP_VM_SECRET: (process.env && process.env.EP_VM_SECRET) || undefined,
-    UPSTASH_REDIS_REST_URL: (process.env && process.env.UPSTASH_REDIS_REST_URL) || undefined,
-    UPSTASH_REDIS_REST_TOKEN: (process.env && process.env.UPSTASH_REDIS_REST_TOKEN) || undefined,
+    FIREBASE_SERVICE_ACCOUNT: (process.env && process.env.FIREBASE_SERVICE_ACCOUNT) || undefined,
   };
 }
 

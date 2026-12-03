@@ -33,6 +33,25 @@ for (const r of requiredRoutes) {
   else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03/H01 en vuelo)`);
 }
 
+// 1b. worker.js NO contiene referencias a UPSTASH (debe ser 0 ocurrencias tras H02)
+const upstashCount = (worker.match(/UPSTASH/gi) || []).length;
+if (upstashCount === 0) {
+  pass('worker.js no contiene referencias UPSTASH (0 ocurrencias)');
+} else {
+  flunk(`worker.js contiene ${upstashCount} ocurrencias de UPSTASH — H02 debe eliminarlas`);
+}
+
+// 1c. worker.js usa Firestore (patrones esperados tras H02)
+const firestorePatterns = [
+  { pattern: /firestore\.googleapis\.com/, label: 'firestore.googleapis.com' },
+  { pattern: /FIREBASE_SERVICE_ACCOUNT/, label: 'FIREBASE_SERVICE_ACCOUNT' },
+  { pattern: /fsGetDoc|fsSetDoc|fsAddDoc|fsUpdateDoc|fsDeleteDoc|fsQuery/, label: 'helpers Firestore (fsGetDoc/fsSetDoc/...)' },
+];
+for (const { pattern, label } of firestorePatterns) {
+  if (pattern.test(worker)) pass(`worker.js usa ${label}`);
+  else gap(`worker.js NO usa ${label} (H02 en vuelo)`);
+}
+
 // 2. worker.js lee env.WAHA_API_KEY, env.WAHA_URL, env.WAHA_RELAY_SECRET
 const requiredEnv = ['WAHA_API_KEY', 'WAHA_URL', 'WAHA_RELAY_SECRET'];
 for (const e of requiredEnv) {

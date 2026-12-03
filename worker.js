@@ -6,163 +6,166 @@ const _waEnrollLimit = new Map(); // phone -> { count, firstTs } máx 3/hora
 const _waSendHourLimit = new Map(); // phone -> { count, firstTs } máx 30/hora
 const _waSendDayLimit = new Map(); // phone -> { count, firstTs } máx 200/día
 
-// Upstash Redis REST helpers
-async function upGet(env, key) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+// Firebase Auth: Google service account JWT (RS256) con Web Crypto
+let _fbTokenCache = { token: null, exp: 0 };
+async function getFbAccessToken(env) {
+  const now = Date.now();
+  if (_fbTokenCache.token && now < _fbTokenCache.exp) return _fbTokenCache.token;
+  const svc = env.FIREBASE_SERVICE_ACCOUNT;
+  if (!svc) return null;
+  let sa;
+  try { sa = typeof svc === 'string' ? JSON.parse(svc) : svc; } catch { return null; }
+  const { project_id, client_email, private_key } = sa;
+  if (!project_id || !client_email || !private_key) return null;
+  const iat = Math.floor(now / 1000);
+  const exp = iat + 3600;
+  const header = { alg: 'RS256', typ: 'JWT' };
+  const claim = { iss: client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat, exp };
+  const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+  const unsigned = b64(header) + '.' + b64(claim);
+  let pk = private_key.replace(/\\n/g, '\n').replace(/-----BEGIN PRIVATE KEY-----/, '').replace(/-----END PRIVATE KEY-----/, '').replace(/\s/g, '');
+  const pkDer = Uint8Array.from(atob(pk), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', pkDer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
+  const jwt = unsigned + '.' + btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
+  const t = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-      headers: { 'Authorization': `Bearer ${token}` },
+    const resp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
       signal: controller.signal
     });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => ({}));
+    if (!data.access_token) return null;
+    _fbTokenCache = { token: data.access_token, exp: now + (data.expires_in || 3600) * 1000 - 60000 };
+    return data.access_token;
+  } catch {
+    return null;
+  } finally {
     clearTimeout(t);
+  }
+}
+
+// Firestore REST helpers
+function fbBase(env) {
+  const svc = env.FIREBASE_SERVICE_ACCOUNT;
+  if (!svc) return null;
+  let sa;
+  try { sa = typeof svc === 'string' ? JSON.parse(svc) : svc; } catch { return null; }
+  return `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
+}
+function toFS(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  const t = typeof v;
+  if (t === 'string') return { stringValue: v };
+  if (t === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (t === 'boolean') return { booleanValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFS) } };
+  if (t === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, val]) => [k, toFS(val)])) } };
+  return { stringValue: String(v) };
+}
+function fromFS(v) {
+  if (!v) return null;
+  if (v.nullValue != null) return null;
+  if (v.stringValue != null) return v.stringValue;
+  if (v.integerValue != null) return parseInt(v.integerValue, 10);
+  if (v.doubleValue != null) return parseFloat(v.doubleValue);
+  if (v.booleanValue != null) return v.booleanValue;
+  if (v.arrayValue) return (v.arrayValue.values || []).map(fromFS);
+  if (v.mapValue) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, val]) => [k, fromFS(val)]));
+  return null;
+}
+async function fsGetDoc(env, path) {
+  const base = fbBase(env); if (!base) return null;
+  const token = await getFbAccessToken(env); if (!token) return null;
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(`${base}/${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
     if (!resp.ok) return null;
     const data = await resp.json().catch(() => null);
-    return data?.result ?? null;
+    return data?.fields ? fromFS({ mapValue: { fields: data.fields } }) : null;
   } catch {
-    clearTimeout(t);
     return null;
+  } finally {
+    clearTimeout(t);
   }
 }
-async function upSet(env, key, value) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
+async function fsSetDoc(env, path, obj) {
+  const base = fbBase(env); if (!base) return false;
+  const token = await getFbAccessToken(env); if (!token) return false;
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
+  const t = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(`${url}/set/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(value),
+    const resp = await fetch(`${base}/${path}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, toFS(v)])) }),
       signal: controller.signal
     });
-    clearTimeout(t);
     return resp.ok;
   } catch {
-    clearTimeout(t);
     return false;
+  } finally {
+    clearTimeout(t);
   }
 }
-async function upSAdd(env, key, member) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
+async function fsDelDoc(env, path) {
+  const base = fbBase(env); if (!base) return false;
+  const token = await getFbAccessToken(env); if (!token) return false;
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
+  const t = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(`${url}/sadd/${encodeURIComponent(key)}/${encodeURIComponent(member)}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` },
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return resp.ok;
+    const resp = await fetch(`${base}/${path}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    return resp.ok || resp.status === 404;
   } catch {
-    clearTimeout(t);
     return false;
+  } finally {
+    clearTimeout(t);
   }
 }
-async function upSMembers(env, key) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return [];
+async function fsQuery(env, collection, field, op, value) {
+  const base = fbBase(env); if (!base) return [];
+  const token = await getFbAccessToken(env); if (!token) return [];
+  const body = { structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op, value: toFS(value) } } } };
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
+  const t = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(`${url}/smembers/${encodeURIComponent(key)}`, {
-      headers: { 'Authorization': `Bearer ${token}` },
+    const resp = await fetch(`${base}:runQuery`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
       signal: controller.signal
     });
-    clearTimeout(t);
     if (!resp.ok) return [];
-    const data = await resp.json().catch(() => ({ result: [] }));
-    return data?.result ?? [];
+    const lines = await resp.json().catch(() => []);
+    return lines.map(l => l.document ? fromFS({ mapValue: { fields: l.document.fields } }) : null).filter(Boolean);
   } catch {
-    clearTimeout(t);
     return [];
+  } finally {
+    clearTimeout(t);
   }
 }
-async function upSRem(env, key, member) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
+async function fsListDocs(env, collection) {
+  const base = fbBase(env); if (!base) return [];
+  const token = await getFbAccessToken(env); if (!token) return [];
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
+  const t = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(`${url}/srem/${encodeURIComponent(key)}/${encodeURIComponent(member)}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` },
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return resp.ok;
+    const resp = await fetch(`${base}/${collection}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => ({ documents: [] }));
+    return (data.documents || []).map(d => fromFS({ mapValue: { fields: d.fields } })).filter(Boolean);
   } catch {
+    return [];
+  } finally {
     clearTimeout(t);
-    return false;
   }
 }
-async function upDel(env, key) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
-  try {
-    const resp = await fetch(`${url}/del/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` },
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return resp.ok;
-  } catch {
-    clearTimeout(t);
-    return false;
-  }
-}
-async function upLPush(env, key, value) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
-  try {
-    const resp = await fetch(`${url}/lpush/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(value),
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return resp.ok;
-  } catch {
-    clearTimeout(t);
-    return false;
-  }
-}
-async function upLTrim(env, key, start, stop) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
-  try {
-    const resp = await fetch(`${url}/ltrim/${encodeURIComponent(key)}/${start}/${stop}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` },
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return resp.ok;
-  } catch {
-    clearTimeout(t);
-    return false;
-  }
-}
+
 // FIX SISTÉMICO: hash rápido para cache key (evita colisión prefijo 200)
 function hashKey(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return String(h) + '_' + s.length + '_' + s.slice(0,30); }
 function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys().next().value; map.delete(first); } map.set(key,val); }
@@ -172,13 +175,13 @@ function isThinkingLeak(s){ return /The user wants a one-sentence summary|Based 
 function wahaBase(env) {
   const direct = env.WAHA_URL;
   if (direct && direct.trim()) return direct.trim();
-  return null; // Upstash fallback happens at call sites to avoid extra latency when direct is set
+  return null;
 }
 async function wahaBaseAsync(env) {
   const direct = env.WAHA_URL;
   if (direct && direct.trim()) return direct.trim();
-  const stored = await upGet(env, 'wa:tunnel:url');
-  return stored || null;
+  const stored = await fsGetDoc(env, 'waConfig/tunnel');
+  return stored?.url || null;
 }
 function normalizePhoneMX(phone) {
   const d = String(phone || '').replace(/\D/g, '');
@@ -212,7 +215,6 @@ async function makeToken(secret, phone) {
   const sig = await hmacSHA256Hex(secret, p);
   return p + '.' + sig;
 }
-// Comparación a tiempo constante: byte a byte sobre Uint8Array (sin early-exit)
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const ua = new Uint8Array(a.length);
@@ -223,7 +225,6 @@ function safeEqual(a, b) {
   for (let i = 0; i < ua.length; i++) diff |= ua[i] ^ ub[i];
   return diff === 0;
 }
-
 async function verifyToken(secret, token) {
   const [p, sig] = (token || '').split('.');
   if (!p || !sig) return null;
@@ -258,8 +259,6 @@ function formatVence(fechaTermino, tz = 'America/Mexico_City') {
   const dayName = dayNames[due.getDay()];
   return `${dayName} ${due.getDate()} ${due.toLocaleString('es-MX', { month: 'short', timeZone: tz })}, ${timeStr}`;
 }
-
-// Hash rápido para id de recordatorio
 function reminderId(phone, time, text) {
   let h = 0;
   const s = phone + '|' + time + '|' + text;
@@ -271,11 +270,8 @@ function reminderId(phone, time, text) {
 async function callGroq(env, prompt, isQA) {
   if (!env.GROQ_API_KEY) return { err: "no-groq-key" };
   const sys = "Eres tutor académico de Eminus Plus. Respondes SIEMPRE en español, claro y directo, con formato markdown breve (encabezados y listas cuando ayude). Nunca muestres procesos internos ni texto en inglés.";
-  // Modelos Groq developer/free tier (2026): los llama y mixtral pasaron a Enterprise/decommissioned.
-  // gpt-oss-120b = mejor calidad; gpt-oss-20b = mas rapido y barato; qwen3.8 = fallback preview.
   const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
   const errs = [];
-  // FIX vercel: presupuesto TOTAL de la cascada (~22s). En Vercel Edge una cascada puede morir a mitad.
   const t0 = Date.now();
   const BUDGET_MS = 22000;
   for (const m of models) {
@@ -285,20 +281,8 @@ async function callGroq(env, prompt, isQA) {
     try {
       const r = await fetch(`https://api.groq.com/openai/v1/chat/completions`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${env.GROQ_API_KEY}`
-        },
-        body: JSON.stringify({
-          model: m,
-          messages: [
-            { role: "system", content: sys },
-            { role: "user", content: prompt }
-          ],
-          max_tokens: isQA ? 2048 : 800,
-          temperature: 0.4,
-          stream: false
-        }),
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${env.GROQ_API_KEY}` },
+        body: JSON.stringify({ model: m, messages: [{ role: "system", content: sys }, { role: "user", content: prompt }], max_tokens: isQA ? 2048 : 800, temperature: 0.4, stream: false }),
         signal: controller.signal,
       });
       clearTimeout(t);
@@ -313,7 +297,6 @@ async function callGroq(env, prompt, isQA) {
       if (j.error) { errs.push(`groq ERR ${m}: ${String(j.error.message || j.error).slice(0, 160)}`); continue; }
       let text = j.choices?.[0]?.message?.content?.trim() || "";
       if (!text) { errs.push(`groq empty ${m}`); continue; }
-      // Sanea bloques de instructivo (cerrados o sin cerrar): nunca son parte de la respuesta
       text = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, "").replace(/<system-reminder[\s\S]*$/gi, "").trim();
       if (!text) { errs.push(`groq reminder-only ${m}`); continue; }
       if (isThinkingLeak(text)) { errs.push(`groq thinking-leak ${m}`); continue; }
@@ -328,8 +311,6 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const origin = req.headers.get('Origin') || '';
-    // FIX SISTÉMICO: CORS restringido + candado por ID (ver abajo): /api/* solo
-    // extension oficial tras la gracia; unveiled: eminus.uv.mx, workers.dev, localhost.
     const allowed = !origin || origin.includes('eminus.uv.mx') || origin.includes('uv.mx') || origin.startsWith('chrome-extension://') || origin.includes('workers.dev') || origin.includes('localhost');
     const cors = {
       "Access-Control-Allow-Origin": allowed ? (origin || "*") : "https://eminus.uv.mx",
@@ -339,12 +320,9 @@ export default {
       "Vary": "Origin"
     };
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    // Candado por instalacion: solo la extension oficial desbloquea /api/*.
-    // Gracia hasta GRACE_UNTIL para versiones ya instaladas; despues, 403.
-    // Acepta AMBOS IDs (coexistencia durante la migración): viejo + nuevo.
     const EXT_IDS = new Set([
-      'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj',      // viejo
-      'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf'       // nuevo (actual)
+      'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj',
+      'chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf'
     ]);
     const GRACE_UNTIL = Date.parse('2026-10-23T00:00:00Z');
     if (url.pathname.startsWith("/api/")) {
@@ -416,27 +394,15 @@ export default {
       try {
         const resp = await fetch(targetUrl, {
           method: req.method,
-          headers: {
-            'Cookie': cookie,
-            'Referer': referer,
-            'User-Agent': userAgent,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'es-419,es-US;q=0.9,es;q=0.8',
-          },
-          credentials: 'include',
-          redirect: 'follow',
-          signal: controller.signal
+          headers: { 'Cookie': cookie, 'Referer': referer, 'User-Agent': userAgent, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'es-419,es-US;q=0.9,es;q=0.8' },
+          credentials: 'include', redirect: 'follow', signal: controller.signal
         });
         clearTimeout(t);
         const html = await resp.text();
-        // Detecta redirect a login o www.uv.mx
         const finalUrl = resp.url;
         if (finalUrl.includes('www.uv.mx') || finalUrl.toLowerCase().includes('login')) {
           return new Response(JSON.stringify({ error: 'SESSION_EXPIRED', redirectUrl: finalUrl }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        // FIX 503: el upstream (dsiapes) respondió 5xx/4xx/503 — NO se entrega como 200.
-        // Antes una página de error IIS/dsiapes salía como HTML "exitoso" y la extensión
-        // la cacheaba como horario/calificaciones válidas.
         if (!resp.ok) {
           return new Response(JSON.stringify({ error: 'UPSTREAM_HTTP', upstream: resp.status }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } });
         }
@@ -450,7 +416,6 @@ export default {
       }
     }
     // Desbloqueo de rutas: entrega la clave solo a instalaciones validas
-    // (el candado de arriba ya verifico el origen). Requiere secreto EP_URL_KEY.
     if (url.pathname === "/api/unlock") {
       if (req.method !== "GET") return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405, headers: { ...cors, "Content-Type": "application/json" } });
       if (!env.EP_URL_KEY) return new Response(JSON.stringify({ error: "unlock no configurado" }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
@@ -460,7 +425,7 @@ export default {
     if (url.pathname === "/api/wa/status" && req.method === "GET") {
       return new Response(JSON.stringify({ ok: true, service: 'eminus-wa-relay' }), { headers: { ...cors, "Content-Type": "application/json" } });
     }
-    // WA Relay — Account: guarda cuenta con schedule, reminders y dos interruptores onNew/onDue (origen = extensión, candado EXT_ID)
+    // WA Relay — Account: guarda cuenta con schedule, reminders y dos interruptores onNew/onDue
     if (url.pathname === "/api/wa/account" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
@@ -471,59 +436,48 @@ export default {
         if (!eminusToken) return new Response(JSON.stringify({ ok: false, error: 'eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const schedule = body.schedule || {};
         const reminders = Array.isArray(body.reminders) ? body.reminders : [];
-        // Interruptores: onNew = avisar de nuevas actividades, onDue = avisar de recordatorios/digest
         const onNew = Boolean(body.onNew);
         const onDue = Boolean(body.onDue);
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const account = {
-          phone,
-          eminusToken,
-          schedule,
-          reminders,
-          onNew,
-          onDue,
-          updatedAt: Date.now()
-        };
-        await upSet(env, `wa:acct:${phone}`, account);
-        await upSAdd(env, 'wa:accts', phone);
+        const account = { phone, eminusToken, schedule, reminders, onNew, onDue, updatedAt: Date.now() };
+        const ok = await fsSetDoc(env, `waAccts/${phone}`, account);
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar la cuenta' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Unregister: elimina cuenta del set y del hash (origen = extensión, candado EXT_ID)
+    // WA Relay — Unregister: elimina cuenta
     if (url.pathname === "/api/wa/unregister" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        await upDel(env, `wa:acct:${phone}`);
-        await upSRem(env, 'wa:accts', phone);
+        await fsDelDoc(env, `waAccts/${phone}`);
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Reminder Create: POST /api/wa/reminder (bajo candado EXT_ID)
+    // WA Relay — Reminder Create
     if (url.pathname === "/api/wa/reminder" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const token = String(body.token || '').trim(); // X-EP-Token (identifica el phone)
+        const token = String(body.token || '').trim();
         if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         const timeRaw = String(body.time || '').trim();
         const tm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(timeRaw);
         if (!tm) return new Response(JSON.stringify({ ok: false, error: 'hora inválida (HH:MM 00:00-23:59)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const time = String(tm[1]).padStart(2, '0') + ':' + String(tm[2]).padStart(2, '0');
-
         const daysRaw = String(body.days || '').trim();
         const dayVals = daysRaw.split(',').map(s => s.trim()).filter(Boolean).map(Number);
         if (!dayVals.length || dayVals.some(d => !Number.isInteger(d) || d < 0 || d > 6)) return new Response(JSON.stringify({ ok: false, error: 'días inválidos (0-6 separados por comas)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
@@ -532,23 +486,19 @@ export default {
         if (!text) return new Response(JSON.stringify({ ok: false, error: 'text requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const titulo = body.titulo ? String(body.titulo).trim() : '';
         const curso = body.curso ? String(body.curso).trim() : '';
-
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-
         const id = reminderId(phone, time, text);
-        const key = `wa:rem:${phone}:${id}`;
-        const rem = { id, time, days, text, titulo, curso, createdAt: Date.now() };
-        await upSet(env, key, rem);
-        await upSAdd(env, `wa:rem:${phone}`, id);
-
+        const rem = { id, phone, time, days, text, titulo, curso, createdAt: Date.now() };
+        const ok = await fsSetDoc(env, `waRems/${phone}_${id}`, rem);
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar el recordatorio' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true, id }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Reminder Delete: POST /api/wa/reminder-del (bajo candado EXT_ID)
+    // WA Relay — Reminder Delete
     if (url.pathname === "/api/wa/reminder-del" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
@@ -559,20 +509,17 @@ export default {
         if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         const id = String(body.id || '').trim();
         if (!id) return new Response(JSON.stringify({ ok: false, error: 'id requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-
-        await upDel(env, `wa:rem:${phone}:${id}`);
-        await upSRem(env, `wa:rem:${phone}`, id);
-
+        const ok = await fsDelDoc(env, `waRems/${phone}_${id}`);
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo borrar' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — List Reminders: GET /api/wa/reminders?phone= (X-EP-Token deriva phone)
+    // WA Relay — List Reminders
     if (url.pathname === "/api/wa/reminders" && req.method === "GET") {
       try {
         const token = req.headers.get('X-EP-Token') || '';
@@ -582,23 +529,16 @@ export default {
         const payload = await verifyToken(secret, token);
         if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         const phone = payload.phone;
-
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-
-        const ids = await upSMembers(env, `wa:rem:${phone}`);
-        const reminders = [];
-        for (const id of ids) {
-          const rem = await upGet(env, `wa:rem:${phone}:${id}`);
-          if (rem) reminders.push(rem);
-        }
+        const reminders = await fsQuery(env, 'waRems', 'phone', '==', phone);
         return new Response(JSON.stringify({ ok: true, reminders }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Cycle: ejecutado por VM con X-VM-Key
+    // WA Relay — Cycle
     if (url.pathname === "/api/wa/cycle" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
@@ -609,40 +549,33 @@ export default {
         if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const phones = await upSMembers(env, 'wa:accts');
+        const accounts = await fsListDocs(env, 'waAccts');
         const queue = [];
         const now = Date.now();
         const mexicoTZ = 'America/Mexico_City';
-        for (const phone of phones) {
-          const acct = await upGet(env, `wa:acct:${phone}`);
-          if (!acct) continue;
-          const { eminusToken, schedule, reminders, onNew = false, onDue = false } = acct;
-          // Fetch cursos + actividades
+        for (const acct of accounts) {
+          const { phone, eminusToken, schedule, reminders, onNew = false, onDue = false } = acct;
           let courses = [];
           try {
             const ctrl = new AbortController();
             const t = setTimeout(() => ctrl.abort(), 10000);
             const resp = await fetch('https://eminus.uv.mx/eminusapi/api/Cursos/getAllCourses', {
-              headers: { 'Authorization': `Bearer ${eminusToken}` },
-              signal: ctrl.signal
+              headers: { 'Authorization': `Bearer ${eminusToken}` }, signal: ctrl.signal
             });
             clearTimeout(t);
             if (resp.status === 401) {
               acct.tokenExpired = true;
-              await upSet(env, `wa:acct:${phone}`, acct);
+              await fsSetDoc(env, `waAccts/${phone}`, acct);
               continue;
             }
             if (resp.ok) {
               const data = await resp.json().catch(() => ({}));
               courses = data?.data || data?.courses || [];
             }
-          } catch {
-            continue;
-          }
-          // Para cada curso, obtener actividades
+          } catch { continue; }
           const allActivities = [];
           for (const course of courses) {
             const idCurso = course.idCurso || course.id;
@@ -651,23 +584,17 @@ export default {
               const ctrl = new AbortController();
               const t = setTimeout(() => ctrl.abort(), 10000);
               const resp = await fetch(`https://eminus.uv.mx/eminusapi/api/Actividad/getActividadesEstudiante/${idCurso}`, {
-                headers: { 'Authorization': `Bearer ${eminusToken}` },
-                signal: ctrl.signal
+                headers: { 'Authorization': `Bearer ${eminusToken}` }, signal: ctrl.signal
               });
               clearTimeout(t);
               if (!resp.ok) continue;
               const data = await resp.json().catch(() => ({}));
               const acts = data?.data || data?.actividades || [];
-              for (const act of acts) {
-                allActivities.push({ ...act, idCurso, curso: course.nombre || course.name || 'Sin nombre' });
-              }
-            } catch {
-              continue;
-            }
+              for (const act of acts) allActivities.push({ ...act, idCurso, curso: course.nombre || course.name || 'Sin nombre' });
+            } catch { continue; }
           }
-          // Detectar NUEVAS: estadoEntrega vacío y fechaTermino futura (solo si onNew === true)
-          const seen = await upSMembers(env, `wa:seen:${phone}`);
-          const seenSet = new Set(seen);
+          const seenDoc = await fsGetDoc(env, `waSeen/${phone}`);
+          const seenSet = new Set(seenDoc?.ids || []);
           const newActivities = [];
           for (const act of allActivities) {
             const estadoEntrega = act.estadoEntrega || act.status || '';
@@ -683,14 +610,13 @@ export default {
             }
           }
           if (newActivities.length) {
-            await upSAdd(env, `wa:seen:${phone}`, ...newActivities.map(a => a.key));
+            const okSeen = await fsSetDoc(env, `waSeen/${phone}`, { ids: [...seenSet] });
+            if (!okSeen) console.warn('[cycle] waSeen write failed for', phone);
           }
-          // Evaluar RECORDATORIOS de Eminus (solo si onDue === true)
           if (onDue) {
             for (const rem of reminders) {
               const { idActividad, thresholdHours = 24, mode = 'due' } = rem;
               if (mode === 'due') {
-                // due: vence dentro de thresholdHours y no notificado
                 for (const act of allActivities) {
                   if (act.idActividad !== idActividad && act.id !== idActividad) continue;
                   const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
@@ -699,17 +625,16 @@ export default {
                   if (isNaN(dueMs) || dueMs <= now) continue;
                   const diffHours = (dueMs - now) / 3600000;
                   if (diffHours <= thresholdHours && diffHours > 0) {
-                    const firedKey = `wa:remfired:${phone}:${idActividad}:${thresholdHours}`;
-                    const alreadyFired = await upGet(env, firedKey);
+                    const firedKey = `waRemFired/${phone}_${idActividad}_${thresholdHours}`;
+                    const alreadyFired = await fsGetDoc(env, firedKey);
                     if (!alreadyFired) {
-                      await upSet(env, firedKey, { firedAt: now });
+                      await fsSetDoc(env, firedKey, { firedAt: now });
                       const vence = formatVence(fechaTermino, mexicoTZ);
                       queue.push({ phone, kind: 'due', items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
                     }
                   }
                 }
               } else if (mode === 'daily') {
-                // daily: hora local México dentro de ventana y no notificado hoy
                 const nowMX = new Date(now);
                 const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
                 const [hh, mm] = mxTime.split(':').map(Number);
@@ -720,20 +645,16 @@ export default {
                 const windowStart = scheduleMinutes - 30;
                 const windowEnd = scheduleMinutes + 30;
                 if (currentMinutes >= windowStart && currentMinutes <= windowEnd) {
-                  const todayKey = `wa:remfired:${phone}:daily:${nowMX.toISOString().slice(0,10)}`;
-                  const alreadyFired = await upGet(env, todayKey);
+                  const todayKey = `waRemFired/${phone}_daily_${nowMX.toISOString().slice(0,10).replace(/-/g, '')}`;
+                  const alreadyFired = await fsGetDoc(env, todayKey);
                   if (!alreadyFired) {
                     const pending = allActivities.filter(a => {
                       const estadoEntrega = a.estadoEntrega || a.status || '';
                       return (!estadoEntrega || estadoEntrega === 'Pendiente' || estadoEntrega === 'pendiente');
                     });
                     if (pending.length) {
-                      await upSet(env, todayKey, { firedAt: now });
-                      const items = pending.map(a => ({
-                        titulo: a.titulo || a.nombre || 'Actividad',
-                        curso: a.curso,
-                        vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
-                      }));
+                      await fsSetDoc(env, todayKey, { firedAt: now });
+                      const items = pending.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
                       queue.push({ phone, kind: 'digest', items });
                     }
                   }
@@ -741,35 +662,23 @@ export default {
               }
             }
           }
-          // Evaluar RECORDATORIOS PUROS (sin token de Eminus, solo número+hora+días+texto)
-          // Estos NO tocan wa:seen ni el token de Eminus
-          const remIds = await upSMembers(env, `wa:rem:${phone}`);
-          for (const remId of remIds) {
-            const rem = await upGet(env, `wa:rem:${phone}:${remId}`);
-            if (!rem) continue;
+          const remDocs = await fsQuery(env, 'waRems', 'phone', '==', phone);
+          for (const rem of remDocs) {
             const { time, days, text, titulo, curso } = rem;
-            // Verificar día de la semana (0=dom, 1=lun...6=sáb)
             const nowMX = new Date(now);
-            const todayIdx = nowMX.getDay(); // 0-6
+            const todayIdx = nowMX.getDay();
             const allowedDays = String(days).split(',').map(d => parseInt(d.trim(), 10)).filter(d => d >= 0 && d <= 6);
             if (!allowedDays.includes(todayIdx)) continue;
-            // Verificar hora exacta (HH:MM en zona México)
             const mxTime = nowMX.toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' });
             if (mxTime !== time) continue;
-            // Evitar repetir en el mismo día
-            const firedKey = `wa:remfired:${phone}:${remId}:${nowMX.toISOString().slice(0,10).replace(/-/g, '')}`;
-            const alreadyFired = await upGet(env, firedKey);
+            const firedKey = `waRemFired/${phone}_${rem.id}_${nowMX.toISOString().slice(0,10).replace(/-/g, '')}`;
+            const alreadyFired = await fsGetDoc(env, firedKey);
             if (alreadyFired) continue;
-            await upSet(env, firedKey, { firedAt: now });
+            await fsSetDoc(env, firedKey, { firedAt: now });
             queue.push({ phone, kind: 'due', items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }] });
           }
-          // Eventos: actividades nuevas (solo si onNew === true)
           if (onNew && newActivities.length) {
-            const items = newActivities.map(a => ({
-              titulo: a.titulo || a.nombre || 'Actividad',
-              curso: a.curso,
-              vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ)
-            }));
+            const items = newActivities.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
             queue.push({ phone, kind: 'event', items });
           }
         }
@@ -778,7 +687,7 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Tunnel URL: guarda URL del túnel cloudflared (origen VM, X-VM-Key)
+    // WA Relay — Tunnel URL
     if (url.pathname === "/api/wa/tunnel-url" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
@@ -789,7 +698,7 @@ export default {
         if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
         const body = await req.json().catch(() => ({}));
@@ -797,13 +706,14 @@ export default {
         if (!urlStr.startsWith('https://')) {
           return new Response(JSON.stringify({ ok: false, error: 'URL debe empezar con https://' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        await upSet(env, 'wa:tunnel:url', urlStr);
+        const ok = await fsSetDoc(env, 'waConfig/tunnel', { url: urlStr });
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar la URL' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Cycle done: log resultados (origen VM, X-VM-Key)
+    // WA Relay — Cycle done
     if (url.pathname === "/api/wa/cycle-done" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
@@ -814,21 +724,21 @@ export default {
         if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
         const body = await req.json().catch(() => ({}));
         const results = Array.isArray(body.results) ? body.results : [];
         const logEntry = { ts: Date.now(), results };
-        await upLPush(env, 'wa:log', logEntry);
-        await upSet(env, 'wa:lastcycle', logEntry); // snapshot legible con GET para /api/wa/state
-        await upLTrim(env, 'wa:log', 0, 49);
+        const ok1 = await fsSetDoc(env, 'waLog/' + Date.now(), logEntry);
+        const ok2 = await fsSetDoc(env, 'waConfig/lastcycle', logEntry);
+        if (!ok1 || !ok2) console.warn('[cycle-done] write failed', { ok1, ok2 });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — State: estado del scheduler (origen VM, X-VM-Key)
+    // WA Relay — State
     if (url.pathname === "/api/wa/state" && req.method === "GET") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
@@ -839,56 +749,47 @@ export default {
         if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
           return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const phones = await upSMembers(env, 'wa:accts');
-        const snapshot = await upGet(env, 'wa:lastcycle');
-        let log = null;
-        if (snapshot && snapshot.result != null) {
-          const raw = snapshot.result;
-          if (typeof raw === 'string') { try { log = JSON.parse(raw); } catch { log = null; } }
-          else log = raw;
-        }
-        const lastCycle = log?.result?.[0] || null;
+        const accounts = await fsListDocs(env, 'waAccts');
+        const snapshot = await fsGetDoc(env, 'waConfig/lastcycle');
+        const lastCycle = snapshot?.results?.[0] || null;
         return new Response(JSON.stringify({
           ok: true,
-          accounts: phones.length,
+          accounts: accounts.length,
           lastCycle: lastCycle ? { ts: lastCycle.ts, sent: lastCycle.results?.filter(r => r.ok).length || 0, failed: lastCycle.results?.filter(r => !r.ok).length || 0 } : null
         }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Envcheck: diagnóstico de entorno (origen = extensión, candado EXT_ID)
+    // WA Relay — Envcheck
     if (url.pathname === "/api/wa/envcheck" && req.method === "GET") {
       return new Response(JSON.stringify({
         ok: true,
         env: {
           vmSecret: !!env.WM_VM_SECRET,
           epSecret: !!env.EP_VM_SECRET,
-          upstashUrl: !!env.UPSTASH_REDIS_REST_URL,
-          upstashToken: !!env.UPSTASH_REDIS_REST_TOKEN,
+          firebase: !!env.FIREBASE_SERVICE_ACCOUNT,
           wahaUrl: !!env.WAHA_URL,
           wahaKey: !!env.WAHA_API_KEY,
           relaySecret: !!env.WAHA_RELAY_SECRET
         }
       }), { headers: { ...cors, "Content-Type": "application/json" } });
     }
-    // WA Relay — Enroll: genera y envía OTP
+    // WA Relay — Enroll
     if (url.pathname === "/api/wa/enroll" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        // Rate limit 3/hora por phone
         const rl = checkRateLimit(_waEnrollLimit, phone, 3, 3600000);
         if (!rl.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite de envíos alcanzado, espera 1 hora' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         const secret = env.WAHA_RELAY_SECRET;
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const otp = await getOTP(secret, phone);
-        // Envía por WAHA
         const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
@@ -896,8 +797,7 @@ export default {
         const t = setTimeout(() => controller.abort(), 10000);
         try {
           const resp = await fetch(`${wahaUrl}/api/sendText`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
             body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `📚 *Eminus Plus*\n\nTu código de verificación es *${otp}*.\nCaduca en 10 minutos.\n\n_Mensaje automático de Eminus Plus_` }),
             signal: controller.signal
           });
@@ -912,7 +812,7 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Verify: valida OTP y emite token
+    // WA Relay — Verify
     if (url.pathname === "/api/wa/verify" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
@@ -930,7 +830,7 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Send: valida token, rate limits, plantilla fija, envía
+    // WA Relay — Send
     if (url.pathname === "/api/wa/send" && req.method === "POST") {
       try {
         const body = await req.json().catch(() => ({}));
@@ -943,32 +843,24 @@ export default {
         const payload = await verifyToken(secret, token);
         if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         const phone = payload.phone;
-        // Rate limits por phone del token: 30/hora, 200/día
         const rlH = checkRateLimit(_waSendHourLimit, phone, 30, 3600000);
         if (!rlH.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite horario alcanzado (30/h)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         const rlD = checkRateLimit(_waSendDayLimit, phone, 200, 86400000);
         if (!rlD.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite diario alcanzado (200/d)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
-        // Valida items
         if (!items.length) return new Response(JSON.stringify({ ok: false, error: 'sin items' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         for (const it of items) {
           if (!it.titulo || !it.curso || !it.vence) return new Response(JSON.stringify({ ok: false, error: 'item inválido (requiere titulo, curso, vence)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        // Construye mensaje con PLANTILLA FIJA (anti-rebranding) — formato profesional
         const cleanField = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
         let msg = '📚 *Eminus Plus*';
         if (kind === 'digest') msg += ` — *${items.length} pendientes*`;
         msg += '\n\n';
         if (kind === 'digest') {
-          items.forEach((it, i) => {
-            msg += `*${i + 1}. ${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`;
-          });
+          items.forEach((it, i) => { msg += `*${i + 1}. ${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`; });
         } else {
-          for (const it of items) {
-            msg += `*${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`;
-          }
+          for (const it of items) { msg += `*${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`; }
         }
         msg += '_Mensaje automático de Eminus Plus_';
-        // Envía por WAHA
         const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
@@ -977,10 +869,8 @@ export default {
         let wahaId = null;
         try {
           const resp = await fetch(`${wahaUrl}/api/sendText`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
-            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: msg }),
-            signal: controller.signal
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
+            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: msg }), signal: controller.signal
           });
           clearTimeout(t);
           if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
@@ -995,7 +885,7 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // Buzón sugerencias — POST /api/suggest (anti-spam profesional, sin exponer webhook)
+    // Buzón sugerencias
     if (url.pathname === "/api/suggest") {
       if (req.method !== "POST") return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405, headers: { ...cors, "Content-Type": "application/json" } });
       try {
@@ -1005,30 +895,23 @@ export default {
         const message = String(body.message||"").trim();
         const email = String(body.email||"").trim().slice(0,120);
         const page = String(body.page||"").trim().slice(0,300);
-        const hp = String(body.hp||"").trim(); // honeypot
+        const hp = String(body.hp||"").trim();
         const ts = Number(body.ts||0);
-        // honeypot
         if (hp) return new Response(JSON.stringify({ error: "Spam detectado" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        // validaciones
         if (!["idea","bug","otro"].includes(type)) return new Response(JSON.stringify({ error: "Tipo inválido" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         if (message.length < 10) return new Response(JSON.stringify({ error: "Mensaje muy corto" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         if (message.length > 1000) return new Response(JSON.stringify({ error: "Mensaje muy largo" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return new Response(JSON.stringify({ error: "Email inválido" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        // timestamp anti-bypass (debe ser reciente 2min)
         if (ts && Math.abs(Date.now()-ts) > 120000) return new Response(JSON.stringify({ error: "Timestamp inválido" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        // rate limit
         const now = Date.now();
         let rec = _suggestLimit.get(ip);
         if (!rec || now - rec.firstTs > 3600000) rec = { count:0, firstTs: now, lastTs: 0 };
         if (now - rec.lastTs < 60000) return new Response(JSON.stringify({ error: "Espera 60s entre envíos" }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         if (rec.count >= 5) return new Response(JSON.stringify({ error: "Límite 5/hora alcanzado" }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
-        // contenido spam: demasiados links
         const linkCount = (message.match(/https?:\/\//g)||[]).length;
         if (linkCount > 3) return new Response(JSON.stringify({ error: "Demasiados enlaces" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        // webhook secreto
         const webhook = env.DISCORD_WEBHOOK_URL || env.DISCORD_SUGGEST_WEBHOOK;
         if (!webhook) return new Response(JSON.stringify({ error: "Buzón no configurado" }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        // construye embed Discord profesional
         const typeEmoji = type==="bug"?"🐞": type==="idea"?"💡":"💬";
         const color = type==="bug"? 15548997 : type==="idea"? 5763719 : 5793266;
         const id = Math.random().toString(36).slice(2,8).toUpperCase();
@@ -1046,8 +929,7 @@ export default {
           timestamp: new Date().toISOString()
         };
         const discordRes = await fetch(webhook, {
-          method:"POST",
-          headers:{ "Content-Type":"application/json" },
+          method:"POST", headers:{ "Content-Type":"application/json" },
           body: JSON.stringify({ embeds:[embed], username:"Eminus Plus Buzón", avatar_url:"https://eminus.uv.mx/favicon.ico" })
         });
         if (!discordRes.ok) {
@@ -1060,7 +942,7 @@ export default {
         return new Response(JSON.stringify({ error:e.message||String(e) }), { status:500, headers:{ ...cors,"Content-Type":"application/json" } });
       }
     }
-    // FIX SISTÉMICO: rate-limit para /api/summarize — evita spam que trababa por 429 free tier
+    // Rate-limit para /api/summarize
     if (url.pathname === "/api/summarize" || url.pathname === "/api/description") {
       const ipS = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
       const nowS = Date.now();
@@ -1068,14 +950,11 @@ export default {
       if (!recS || nowS - recS.firstTs > 60000) recS = { count:0, firstTs: nowS };
       if (recS.count >= 30) return new Response(JSON.stringify({ error: "Rate limit 30/min — espera 1 min" }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
       recS.count++; _summLimit.set(ipS, recS);
-      // Limpieza periódica del map para no crecer infinito
       if(_summLimit.size>500){ const k=_summLimit.keys().next().value; _summLimit.delete(k); }
     }
-    // Solo POST /api/*
     if (req.method !== "POST" || !url.pathname.startsWith("/api/")) {
       return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
     }
-
     try {
       const body = await req.json().catch(() => ({}));
       const raw = body.description ?? body.text ?? body.prompt ?? "";
@@ -1083,15 +962,10 @@ export default {
       if (!input.trim()) {
         return new Response(JSON.stringify({ summary: "Sin descripción" }), { headers: { ...cors, "Content-Type": "application/json" } });
       }
-      // Limpia HTML + system-reminder (evita que el modelo lo incluya en thinking)
       const clean = input.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 4000);
-
-      // Detecta si es Q&A (contiene Pregunta:) o resumen — todo pasa por Groq
       const isQA = /Pregunta\s*:/i.test(clean);
       const prompt = isQA ? clean : `Resume en 1 frase en español máximo 25 palabras: ${clean}`;
       let lastErr = null;
-
-      // Solo Groq: único proveedor, sin nada local
       if (!env.GROQ_API_KEY) {
         return new Response(JSON.stringify({ error: "GROQ_API_KEY no configurada como secret" }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
@@ -1103,15 +977,12 @@ export default {
         }
         lastErr = g.err || "groq-failed";
       }
-      // Groq falló: se sirve caché de una respuesta real anterior, si existe; si no, error real
       const hk2=hashKey(clean);
       if (_cache.has(hk2)) {
         return new Response(JSON.stringify({ summary: _cache.get(hk2), cached: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       }
-      // DEBUG: loguea el error real de Groq en Vercel Functions Logs
       console.error('[GROQ-ERROR]', lastErr, '| cache?', _cache.has(hk2), '| clean[:80]', clean.slice(0,80));
       return new Response(JSON.stringify({ error: "IA no disponible — Groq falló, reintenta en unos segundos", lastErr }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } });
-
     } catch (e) {
       return new Response(JSON.stringify({ error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
     }

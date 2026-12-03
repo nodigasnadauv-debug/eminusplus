@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.19.0] - 2026-12-03
+
+### Changed
+- Almacenamiento migrado de Upstash Redis a Firebase Firestore: cuentas, estado de vistos, recordatorios, log de ciclos y URL del túnel. Límites gratuitos muy superiores (50k lecturas / 20k escrituras por día) y migración de datos existentes con tools/migrate-to-firestore.mjs.
+
 ## [3.18.0] - 2026-12-02
 
 ### Fixed

@@ -2,7 +2,7 @@
 
 ## 1. Arquitectura en una línea
 
-La VM despierta cada hora (7am–11pm horario de México) → llama `POST /api/wa/cycle` en Vercel → Vercel revisa las cuentas en Upstash, detecta nuevas/recordatorios → devuelve cola → la VM manda por WAHA local. La PC puede estar apagada.
+La VM despierta cada hora (7am–11pm horario de México) → llama `POST /api/wa/cycle` en Vercel → Vercel revisa las cuentas en Firestore, detecta nuevas/recordatorios → devuelve cola → la VM manda por WAHA local. La PC puede estar apagada. **Nota: los datos viven en Firestore (Firebase), no en la VM: si la VM se reinicia, nada se pierde**.
 
 ## 2. Variables de entorno
 
@@ -19,10 +19,9 @@ La VM despierta cada hora (7am–11pm horario de México) → llama `POST /api/w
 | Variable | Descripción |
 |----------|-------------|
 | `WM_VM_SECRET` | **EL MISMO valor** que `VM_CYCLE_SECRET` |
-| `UPSTASH_REDIS_REST_URL` | REST URL de la base Redis en Upstash (cuenta gratuita) |
-| `UPSTASH_REDIS_REST_TOKEN` | REST TOKEN de la base Redis en Upstash |
+| `FIREBASE_SERVICE_ACCOUNT` | JSON completo de la service account Firebase (project_id, client_email, private_key) en una línea, marcado Production |
 
-> **Crear base en Upstash**: Console → Create database → Redis → Free tier → copiar `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN`.
+> **Configurar Firestore**: Firebase Console → Project Settings → Service Accounts → Generate new private key → copiar el JSON completo a `FIREBASE_SERVICE_ACCOUNT` (una línea, Production). Los datos viven en Firestore (Firebase), no en la VM: si la VM se reinicia, nada se pierde.
 
 ## 3. Crontab con TZ México
 
@@ -100,7 +99,7 @@ Respuesta esperada: `{ "ok": true, "accounts": N, "lastCycle": { "ts": "...", "s
 | Síntoma | Causa probable | Acción |
 |---------|----------------|--------|
 | `403 Forbidden` en `/api/wa/cycle` | `WM_VM_SECRET` ≠ `VM_CYCLE_SECRET` | Igualar ambos valores y redeploy |
-| `503 Service Unavailable` | Falta configurar Upstash (URL/TOKEN) | Agregar `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel |
+| `503 Service Unavailable` | Falta configurar Firestore (Service Account) | Agregar `FIREBASE_SERVICE_ACCOUNT` (JSON completo) en Vercel |
 | Token Eminus expirado / sin mensajes | La extensión no ha re-registrado la sesión | Abrir WhatsApp Web en la PC; la extensión re-registra al cargar |
 | Ejecuta a hora distinta a 7am–11pm México | Zona horaria mal configurada | Verificar `CRON_TZ` en crontab o `Timezone=` en systemd timer; `timedatectl` en la VM |
 | `ECONNREFUSED` a WAHA | WAHA no está arriba en la VM | `systemctl status waha` / `docker ps` |
@@ -114,8 +113,8 @@ Respuesta esperada: `{ "ok": true, "accounts": N, "lastCycle": { "ts": "...", "s
 grep VM_CYCLE_SECRET /etc/systemd/system/ep-cycle.service
 vercel env ls | grep WM_VM_SECRET
 
-# 2. Upstash configurado
-vercel env ls | grep UPSTASH
+# 2. Firestore configurado
+vercel env ls | grep FIREBASE_SERVICE_ACCOUNT
 
 # 3. Timer activo y próxima ejecución
 systemctl list-timers ep-cycle.timer
