@@ -35,7 +35,8 @@ async function fetchWithTimeout(url, options, timeoutMs) {
 
 async function main() {
   const env = getEnv();
-  const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json' };
+  // El backend exige el origen de la extensión en todas las rutas /api/*
+const headers = { 'X-VM-Key': env.VM_CYCLE_SECRET, 'Content-Type': 'application/json', 'Origin': 'chrome-extension://hhmkanfafjomoffacpahenjnehfcnhaj' };
 
   // 1) Fetch cycle queue from brain
   let cycleRes;
@@ -66,6 +67,10 @@ async function main() {
     process.exit(1);
   }
 
+  // El cerebro responde {ok:true, queue:[...]}
+  if (queue && !Array.isArray(queue) && Array.isArray(queue.queue)) {
+    queue = queue.queue;
+  }
   if (!Array.isArray(queue)) {
     console.error('Cerebro no devolvió una cola válida (array esperado)');
     process.exit(1);
