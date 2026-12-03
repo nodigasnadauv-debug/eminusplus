@@ -1459,19 +1459,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'epNotifTest') {
     try {
       epnNotify('epn-test-' + Date.now(), 'Notificaciones activas', 'Eminus Plus te avisará cuando una tarea esté por vencer.', { kind: 'test' });
-      // WAHA test send (fire-and-forget, result included in response)
+      // Relay test send (usa token del usuario, igual que notificaciones reales)
       (async () => {
         try {
           const s = await epnReadSettings();
           const waha = s.waha;
-          if (waha && waha.enabled) {
-            const result = await epnSendWaha('Prueba de notificaciones desde Eminus Plus', waha);
-            sendResponse({ ok: true, waha: result });
-          } else {
+          if (!waha || !waha.enabled) {
             sendResponse({ ok: true, waha: { skipped: true } });
+            return;
           }
+          // Item de demo para el relay (formato {titulo, curso, vence})
+          const demoItem = { titulo: 'Prueba de Eminus Plus', curso: 'Eminus Plus', vence: 'ahora' };
+          const result = await epnWaSend('event', [demoItem]);
+          if (!result.ok) {
+            // Mapear códigos de error accionables para la UI
+            let code = 'error';
+            if (result.relink || result.reason === 'sin vincular') code = 'relink';
+            else if (result.status === 429) code = 'limite';
+            else if (result.status === 0) code = 'red';
+            sendResponse({ ok: false, waha: { ok: false, error: result.json?.error || result.error || result.reason, code } });
+            return;
+          }
+          sendResponse({ ok: true, waha: { ok: true, ...result.json } });
         } catch (e) {
-          sendResponse({ ok: true, waha: { ok: false, error: String(e) } });
+          sendResponse({ ok: false, waha: { ok: false, error: String(e), code: 'red' } });
         }
       })();
     } catch (e) { sendResponse({ ok: false, error: (e && e.message) || 'error' }); }

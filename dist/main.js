@@ -12178,12 +12178,6 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const card = ntfSec?.querySelector('#ep-wa-step-card');
   const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
   if (!card) return;
-  // FIX scroll (salto al inicio cada ~5s): si el paso pintado ya es el actual, NO
-  // repintar. Cada repintado reemplazaba el innerHTML de la tarjeta y clampeaba el
-  // scroll de .ep-config-body a 0; el tick periodico de __ep_restoreActive ->
-  // renderEpConfigSections -> __epnPaint volvia a pintar aunque nada hubiera cambiado.
-  const _paintedStep = card.querySelector('.ep-wa-step');
-  if (_paintedStep && _paintedStep.dataset.epWaStep === String(step)) return;
   const isDark = !!cfg.dark;
   const accent = 'var(--ep-accent)';
   const muted = isDark ? '#94a3b8' : '#64748b';
@@ -12194,6 +12188,16 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
   const onNew = !!w.onNew;
   const onDue = !!w.onDue;
+
+  // FIX scroll (salto al inicio cada ~5s): no repintar si NO cambio nada de lo que
+  // depende el HTML del paso. Cada repintado reemplazaba el innerHTML de la tarjeta
+  // y clampeaba el scroll de .ep-config-body a 0; el tick periodico de
+  // __ep_restoreActive -> renderEpConfigSections -> __epnPaint volvia a pintar
+  // aunque nada hubiera cambiado (ese era el "regreso al inicio" en Configuracion >
+  // Avisos). La firma cubre paso + telefono + modos: los cambios reales si repintan.
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue)].join('|');
+  const _paintedStep = card.querySelector('.ep-wa-step');
+  if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
   // Preservar posición de scroll del contenedor scrolleable (widget o window)
   // FIX scroll: el contenedor que scrollea de verdad es .ep-config-body, no la raiz
@@ -12216,6 +12220,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     incoming.style.cssText = 'opacity:0;' + (hasTransform ? ' transform:translateY(4px);' : '') + ' transition:' + trans + ';';
     incoming.innerHTML = html;
     incoming.dataset.epWaStep = String(step);
+    incoming.dataset.epWaSig = _waSig;
     if (outgoing) {
       const outTrans = hasTransform ? 'opacity 120ms ease-out, transform 120ms ease-out' : 'opacity 120ms ease-out';
       outgoing.style.transition = outTrans;
@@ -12287,14 +12292,25 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         <div style="font-size:11px; color:${muted}; text-align:center;">Funciona con tu compu apagada.</div>
       </div>`;
   } else if (step === 'activo') {
+    const chipStyle = (active) => `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${active ? accent : (isDark ? '#334155' : '#e2e8f0')}; background:${active ? (isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)') : 'transparent'}; color:${active ? accent : (isDark ? '#cbd5e1' : '#475569')}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
     const parts = [];
     if (onNew) parts.push('Tareas nuevas');
     if (onDue) parts.push('Recordatorios');
-    const summary = parts.length ? parts.join(' y ') + ` · ${phoneDisplay}` : `Sin modos activos · ${phoneDisplay}`;
+    const summary = parts.length ? parts.join(' y ') + ` · ${phoneDisplay}` : `Sin avisos · ${phoneDisplay}`;
     html = `
-      <div style="display:flex; flex-direction:column; gap:14px; text-align:center;">
+      <div style="display:flex; flex-direction:column; gap:14px;">
         <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">✓ Avisos activos</span>
-        <div style="font-size:12px; color:${muted};">${summary}</div>
+        <div style="display:flex; gap:10px; margin-top:4px;">
+          <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
+            <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
+            <div>Avisa cuando aparezca una actividad nueva</div>
+          </button>
+          <button class="ep-wa-chip" data-mode="onDue" style="${chipStyle(onDue)}" aria-pressed="${onDue}">
+            <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">RECORDATORIOS</div>
+            <div>Avisa antes de que venza una entrega</div>
+          </button>
+        </div>
+        <div id="ep-wa-summary" style="font-size:12px; color:${muted}; text-align:center;">${summary}</div>
         <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
         <button class="ep-config-btn" id="ep-notif-wa-test" style="${primaryBtnStyle}">Probar</button>
         <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>
@@ -12550,9 +12566,14 @@ function __epWaHandleChipClick(chip, mode) {
   try { console.debug('[EP-WA] chip click', { mode }); } catch {}
   const cur = loadEpConfig();
   if (!cur.waha) cur.waha = {};
-  const nextVal = !cur.waha[mode];
+  const prevVal = !!cur.waha[mode];
+  const nextVal = !prevVal;
   cur.waha[mode] = nextVal;
   saveEpConfig(cur);
+
+  // Detectar si estamos en el paso 'activo' (el chip está dentro de un .ep-wa-step con data-epWaStep="activo")
+  const stepEl = chip.closest('.ep-wa-step');
+  const isActivoStep = stepEl && stepEl.dataset.epWaStep === 'activo';
 
   // Actualizar SOLO este chip (aria-pressed + estilo) sin repintar toda la sección
   const isDark = !!cur.dark;
@@ -12562,6 +12583,55 @@ function __epWaHandleChipClick(chip, mode) {
   chip.style.cssText = nextVal ? chipActiveStyle : chipInactiveStyle;
   chip.setAttribute('aria-pressed', String(nextVal));
   try{ navigator.vibrate?.(10); }catch{}
+
+  // Si estamos en el paso 'activo', sincronizar con servidor y actualizar resumen
+  if (isActivoStep) {
+    const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+    const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
+    const summaryEl = ntfSec?.querySelector('#ep-wa-summary');
+    const setStatus = (msg, type) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      const errorColor = '#ef4444', okColor = accent, muted = isDark ? '#94a3b8' : '#64748b';
+      statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
+    };
+
+    // Actualizar resumen local inmediatamente
+    const phone = cur.waha.phone || '';
+    const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+    const onNew = !!cur.waha.onNew;
+    const onDue = !!cur.waha.onDue;
+    const parts = [];
+    if (onNew) parts.push('Tareas nuevas');
+    if (onDue) parts.push('Recordatorios');
+    const summary = parts.length ? parts.join(' y ') + ` · ${phoneDisplay}` : `Sin avisos · ${phoneDisplay}`;
+    if (summaryEl) summaryEl.textContent = summary;
+
+    // Llamar al servidor para actualizar la cuenta (upsert)
+    const payload = { action: 'epWaRegisterAccount', onNew, onDue };
+    chrome.runtime.sendMessage(payload, (resp) => {
+      if (chrome.runtime.lastError || !resp || !resp.ok) {
+        // Revertir chip al estado anterior
+        cur.waha[mode] = prevVal;
+        saveEpConfig(cur);
+        chip.style.cssText = prevVal ? chipActiveStyle : chipInactiveStyle;
+        chip.setAttribute('aria-pressed', String(prevVal));
+        // Revertir resumen con el valor previo para el modo tocado
+        const onNew2 = mode === 'onNew' ? prevVal : onNew;
+        const onDue2 = mode === 'onDue' ? prevVal : onDue;
+        const parts2 = [];
+        if (onNew2) parts2.push('Tareas nuevas');
+        if (onDue2) parts2.push('Recordatorios');
+        const summary2 = parts2.length ? parts2.join(' y ') + ` · ${phoneDisplay}` : `Sin avisos · ${phoneDisplay}`;
+        if (summaryEl) summaryEl.textContent = summary2;
+        const err = resp?.error || (chrome.runtime.lastError?.message || 'Error de conexión');
+        setStatus('No se pudo guardar: ' + err, 'error');
+        try{ navigator.vibrate?.(6); }catch{}
+      } else {
+        setStatus('Guardado', 'ok');
+      }
+    });
+  }
 }
 
 function showConfigWidget(){
