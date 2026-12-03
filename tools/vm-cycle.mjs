@@ -71,7 +71,11 @@ async function main() {
       if (coursesRes.ok) {
         const coursesData = await coursesRes.json().catch(() => []);
         if (Array.isArray(coursesData)) {
-          courses = coursesData.map(c => ({ idCurso: c.idCurso, nombre: c.nombre || c.nombreCurso || c.nombreMateria || `Curso ${c.idCurso}` }));
+          courses = coursesData.map(item => {
+            const c = item.curso ?? item;
+            const id = c.idCurso ?? c.id ?? c.cursoId ?? c.ID ?? c.Id;
+            return { idCurso: id, nombre: c.nombre || c.nombreCurso || c.nombreMateria || c.materia || `Curso ${id}` };
+          }).filter(c => c.idCurso != null);
         }
       } else {
         console.warn(`Eminus getAllCourses: ${coursesRes.status} ${await coursesRes.text().catch(() => '')}`);

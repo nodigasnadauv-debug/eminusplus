@@ -120,10 +120,6 @@ if (IS_DATA_MODE) {
   });
 }
 
-let step = 0;
-let failedStep = null;
-const results = [];
-
 function normalizePhoneMX(phone) {
   const d = String(phone || '').replace(/\D/g, '');
   if (d.length === 10) return '521' + d;
@@ -238,21 +234,121 @@ function makeGet(baseUrl, origin) {
   };
 }
 
-function logStep(name, ok, status, body) {
-  step++;
-  const mark = ok ? '✅' : '❌';
-  const label = `${mark} Paso ${step}: ${name} — HTTP ${status}`;
-  console.log(label);
-  if (body && typeof body === 'object') {
-    console.log(JSON.stringify(body, null, 2));
-  } else if (body) {
-    console.log(body);
+async function runDataMode(baseUrl, vmCycleSecret) {
+  const origin = DEFAULT_ORIGIN;
+  const post = makePost(baseUrl, origin);
+  const get = makeGet(baseUrl, origin);
+
+  let step = 0;
+  let failedStep = null;
+  const results = [];
+
+  function logStepLocal(name, ok, status, body) {
+    step++;
+    const mark = ok ? '✅' : '❌';
+    const label = `${mark} Paso ${step}: ${name} — HTTP ${status}`;
+    console.log(label);
+    const bodyStr = typeof body === 'object' ? JSON.stringify(body) : String(body || '');
+    const truncated = bodyStr.length > 200 ? bodyStr.slice(0, 200) + '…' : bodyStr;
+    if (truncated) console.log(truncated);
+    results.push({ step, name, ok, status, body });
+    if (!ok) failedStep = name;
   }
-  results.push({ step, name, ok, status, body });
-  if (!ok) failedStep = name;
+
+  console.log('=== Simulador VM→datos→ciclo ===');
+  console.log(`Relay: ${baseUrl}`);
+  console.log('');
+
+  // Paso 1: POST /api/wa/data (reporte VM)
+  console.log('--- Paso 1: POST /api/wa/data (reporte VM) ---');
+  const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const dataPayload = {
+    phone: '5212283119258',
+    courses: [{ idCurso: 1, nombre: 'Curso simulado' }],
+    activities: [{
+      idCurso: 1,
+      idActividad: 'sim-1',
+      titulo: 'Tarea simulada',
+      fechaTermino: futureDate,
+      estadoEntrega: 'Pendiente'
+    }]
+  };
+  const dataRes = await post('/api/wa/data', dataPayload, { 'X-VM-Key': vmCycleSecret }, 15000);
+  logStepLocal('data', dataRes.ok, dataRes.status, dataRes.json);
+
+  // Paso 2: GET /api/wa/cycle (consultar ciclo)
+  console.log('\n--- Paso 2: GET /api/wa/cycle (consultar ciclo) ---');
+  const cycleGetRes = await get('/api/wa/cycle', { 'X-VM-Key': vmCycleSecret }, 10000);
+  logStepLocal('cycle-get', cycleGetRes.ok, cycleGetRes.status, cycleGetRes.json);
+
+  // Paso 3: POST /api/wa/cycle (ejecutar ciclo)
+  console.log('\n--- Paso 3: POST /api/wa/cycle (ejecutar ciclo) ---');
+  const cyclePostRes = await post('/api/wa/cycle', {}, { 'X-VM-Key': vmCycleSecret }, 15000);
+  logStepLocal('cycle-post', cyclePostRes.ok, cyclePostRes.status, cyclePostRes.json);
+
+  // Verificar si la cola contiene el mensaje esperado
+  console.log('\n--- Verificación: cola contiene mensaje esperado ---');
+  let queueOk = false;
+  let queueDetail = '';
+  if (cyclePostRes.ok && cyclePostRes.json && cyclePostRes.json.queue) {
+    const queue = cyclePostRes.json.queue;
+    const expected = queue.find(m => m.kind === 'event' || m.kind === 'due');
+    if (expected && expected.items && expected.items.length > 0) {
+      queueOk = true;
+      queueDetail = `Encontrado: kind=${expected.kind}, items=${expected.items.length}`;
+    } else {
+      queueDetail = 'Cola vacía o sin mensaje kind event/due con items';
+    }
+  } else if (cycleGetRes.ok && cycleGetRes.json && cycleGetRes.json.queue) {
+    const queue = cycleGetRes.json.queue;
+    const expected = queue.find(m => m.kind === 'event' || m.kind === 'due');
+    if (expected && expected.items && expected.items.length > 0) {
+      queueOk = true;
+      queueDetail = `Encontrado (GET): kind=${expected.kind}, items=${expected.items.length}`;
+    } else {
+      queueDetail = 'Cola vacía o sin mensaje kind event/due con items (GET)';
+    }
+  } else {
+    queueDetail = 'No se pudo obtener cola del ciclo';
+  }
+  logStepLocal('queue-check', queueOk, queueOk ? 200 : 404, queueDetail);
+
+  // Resumen final
+  console.log('\n=== RESUMEN ===');
+  const allOk = results.every(r => r.ok);
+  for (const r of results) {
+    const mark = r.ok ? '✅' : '❌';
+    console.log(`${mark} ${r.name}: HTTP ${r.status}`);
+  }
+  if (allOk) {
+    console.log('\n🎉 Data mode OK');
+    process.exit(0);
+  } else {
+    console.log(`\n💥 Data mode FALLÓ en ${failedStep}`);
+    process.exit(1);
+  }
 }
 
-async function run() {
+async function run(SECRET, VM_SECRET, OTP_CODE, SKIP_SEND, ORIGIN, BASE_URL, PHONE) {
+  const post = makePost(BASE_URL, ORIGIN);
+  const get = makeGet(BASE_URL, ORIGIN);
+
+  let step = 0;
+  let failedStep = null;
+  const results = [];
+
+  function logStep(name, ok, status, body) {
+    step++;
+    const mark = ok ? '✅' : '❌';
+    const label = `${mark} Paso ${step}: ${name} — HTTP ${status}`;
+    console.log(label);
+    const bodyStr = typeof body === 'object' ? JSON.stringify(body) : String(body || '');
+    const truncated = bodyStr.length > 200 ? bodyStr.slice(0, 200) + '…' : bodyStr;
+    if (truncated) console.log(truncated);
+    results.push({ step, name, ok, status, body });
+    if (!ok) failedStep = name;
+  }
+
   console.log('=== E2E Flow Simulator ===');
   console.log(`Teléfono: ${PHONE}`);
   console.log(`Origen: ${ORIGIN}`);
@@ -357,8 +453,3 @@ async function run() {
     process.exit(1);
   }
 }
-
-run().catch(e => {
-  console.error('Error fatal:', e);
-  process.exit(1);
-});

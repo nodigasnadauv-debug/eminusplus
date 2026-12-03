@@ -183,6 +183,71 @@ function main() {
     gaps.push('epnSendWaha await check-exists');
   }
 
+  // 10. Eminus auto-login: función eminusAutoLogin existe
+  console.log('\n=== 10. Eminus auto-login: función eminusAutoLogin ===');
+  const hasAutoLoginFn = /eminusAutoLogin/.test(code);
+  if (hasAutoLoginFn) {
+    allOk &= pass('eminusAutoLogin existe');
+  } else {
+    allOk &= fail('eminusAutoLogin no encontrada');
+    gaps.push('eminusAutoLogin (función)');
+  }
+
+  // 11. Eminus auto-login: POST JSON con campo contrasena
+  console.log('\n=== 11. Eminus auto-login: POST con contrasena ===');
+  const hasContrasena = /contrasena/.test(code);
+  if (hasContrasena) {
+    allOk &= pass('Cuerpo POST incluye "contrasena"');
+  } else {
+    allOk &= fail('Cuerpo POST NO incluye "contrasena"');
+    gaps.push('auto-login contrasena');
+  }
+
+  // 12. Eminus auto-login: persiste token ep_eminus_token
+  console.log('\n=== 12. Eminus auto-login: persiste ep_eminus_token ===');
+  const hasEminusToken = /ep_eminus_token/.test(code);
+  if (hasEminusToken) {
+    allOk &= pass('ep_eminus_token persistido');
+  } else {
+    allOk &= fail('ep_eminus_token NO persistido');
+    gaps.push('ep_eminus_token');
+  }
+
+  // 13. Eminus auto-login: re-pushea WAHA tras login (epnPushAccount)
+  console.log('\n=== 13. Eminus auto-login: epnPushAccount tras login ===');
+  // Buscar epnPushAccount en el cuerpo de la función eminusAutoLogin
+  const autoLoginBody = extractFunctionBody(code, 'eminusAutoLogin');
+  let hasPushAccountAfterLogin = false;
+  if (autoLoginBody) {
+    hasPushAccountAfterLogin = /epnPushAccount/.test(autoLoginBody);
+  }
+  if (hasPushAccountAfterLogin) {
+    allOk &= pass('epnPushAccount llamado tras auto-login');
+  } else {
+    allOk &= fail('epnPushAccount NO llamado tras auto-login');
+    gaps.push('epnPushAccount post-login');
+  }
+
+  // 14. Eminus auto-login: POST incluye ambos nombres de credenciales
+  console.log('\n=== 14. Eminus auto-login: POST {usuario, contrasena, username, password} ===');
+  let hasBothCredentialNames = false;
+  if (autoLoginBody) {
+    const hasUsuario = /usuario/.test(autoLoginBody);
+    const hasContrasenaBody = /contrasena/.test(autoLoginBody);
+    const hasUsername = /username/.test(autoLoginBody);
+    const hasPassword = /password/.test(autoLoginBody);
+    hasBothCredentialNames = hasUsuario && hasContrasenaBody && hasUsername && hasPassword;
+    if (hasBothCredentialNames) {
+      allOk &= pass('POST incluye usuario, contrasena, username, password');
+    } else {
+      allOk &= fail('POST NO incluye los cuatro nombres de credencial');
+      gaps.push('auto-login 4 credenciales');
+    }
+  } else {
+    allOk &= fail('eminusAutoLogin no encontrada para check de credenciales');
+    gaps.push('auto-login 4 credenciales (función no hallada)');
+  }
+
   // Resumen
   console.log('\n=== RESUMEN ===');
   if (gaps.length > 0) {

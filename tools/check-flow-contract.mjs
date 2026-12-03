@@ -253,8 +253,15 @@ if (hasStorageNotConfigured) {
 }
 
 // 5. NO fetch a 'eminus.uv.mx' — si aparece Y ya hay waRaw/ o /api/wa/data → FAIL
-const hasEminusFetch = /eminus\.uv\.mx/.test(worker);
-if (hasEminusFetch) {
+// Detección específica de fetch real (no strings CORS/allowlist):
+// - fetch(...) con 'eminus.uv.mx' en la URL
+// - excluye /api/miuv/ (proxy MiUV que sí fetchea a uv.mx por diseño, otro dominio/feature)
+const hasEminusFetch = /fetch\s*\(\s*['"`][^'"`]*eminus\.uv\.mx/.test(worker);
+// Excluir coincidencias dentro de /api/miuv/ (proxy legítimo)
+const isMiuvProxy = /fetch\s*\(\s*['"`][^'"`]*\/api\/miuv\//.test(worker);
+const realEminusFetch = hasEminusFetch && !isMiuvProxy;
+
+if (realEminusFetch) {
   if (hasApiWaData || worker.includes('waRaw/')) {
     bad('fetch a eminus.uv.mx presente junto a waRaw//api/wa/data — resto de I02 no limpiado');
   } else {

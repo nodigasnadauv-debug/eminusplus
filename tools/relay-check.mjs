@@ -18,6 +18,7 @@ const { values, positionals } = parseArgs({
     phone: { type: 'string', short: 'p' },
     code: { type: 'string', short: 'c' },
     text: { type: 'boolean', short: 't' },
+    contract: { type: 'boolean', short: 'k' },
     help: { type: 'boolean', short: 'h' }
   },
   allowPositionals: true
@@ -35,19 +36,22 @@ Uso:
   node tools/relay-check.mjs --phone <digitos> [--url <url>]                  # enroll (pide OTP)
   node tools/relay-check.mjs --phone <digitos> --code <codigo> [--url <url>]  # verify (guarda token)
   node tools/relay-check.mjs --text [--url <url>]                             # envía evento prueba (requiere token)
+  node tools/relay-check.mjs --contract [--url <url>]                         # verifica contrato VM→cerebro (static analysis)
 
 Requeridos por modo:
   status:     (nada)
   enroll:     --phone
   verify:     --phone --code
   send:       --text (y .relay-token.json existente)
+  contract:   (nada, usa worker.js y tools/vm-cycle.mjs locales)
 
 Opcionales:
-  --url, -u   Base URL relay (default: ${DEFAULT_URL})
-  --phone, -p Numero de teléfono México (solo dígitos, con lada)
-  --code, -c  Código OTP recibido por WhatsApp
-  --text, -t  Envía evento de prueba
-  --help, -h  Muestra esta ayuda
+  --url, -u        Base URL relay (default: ${DEFAULT_URL})
+  --phone, -p      Numero de teléfono México (solo dígitos, con lada)
+  --code, -c       Código OTP recibido por WhatsApp
+  --text, -t       Envía evento de prueba
+  --contract, -k   Verifica contrato VM→cerebro
+  --help, -h       Muestra esta ayuda
 `);
   exit(code);
 }
@@ -60,8 +64,15 @@ const baseUrl = (values.url || DEFAULT_URL).replace(/\/$/, '');
 const hasPhone = values.phone !== undefined;
 const hasCode = values.code !== undefined;
 const hasText = values.text === true;
+const hasContract = values.contract === true;
 
 async function main() {
+  // Modo contract: --contract
+  if (hasContract) {
+    await runContract();
+    return;
+  }
+
   // Modo status: sin --phone
   if (!hasPhone && !hasCode && !hasText) {
     await runStatus(baseUrl);

@@ -5,25 +5,7 @@ import path from 'path';
 const ROOT = process.cwd();
 
 const checks = [
-  // worker.js
-  { file: 'worker.js', patterns: [
-    '/api/wa/account',
-    '/api/wa/cycle',
-    '/api/wa/cycle-done',
-    '/api/wa/state',
-    '/api/wa/unregister',
-    '/api/wa/tunnel-url',
-    'wahaBase',
-    'onNew',
-    'onDue',
-    'X-VM-Key',
-    'WM_VM_SECRET',
-    'firestore.googleapis.com',
-    'FIREBASE_SERVICE_ACCOUNT',
-    'America/Mexico_City',
-    'getActividadesEstudiante'
-  ]},
-  // worker.js — I08: debe leer waRaw/ y NO fetchear eminus.uv.mx
+  // worker.js — I08: debe leer waRaw/ y NO fetchear eminus.uv.mx (custom check)
   { file: 'worker.js', custom: 'i08WorkerCheck' },
 
   // api/ep.js

@@ -38,8 +38,8 @@ function main() {
   ));
 
   // 3. OK si worker.js contiene fsGetDoc(env, 'waRaw/'+phone) o variante; GAP si no (I02 en vuelo)
-  const waRawPattern = /fsGetDoc\s*\(\s*env\s*,\s*['"]waRaw\/.*phone.*['"]/;
-  const waRawAltPattern = /fsGetDoc\s*\(\s*env\s*,\s*['"]waRaw\/[^'"]*['"]/;
+  const waRawPattern = /fsGetDoc\s*\(\s*env\s*,\s*['"`]waRaw\/.*phone.*['"`]/;
+  const waRawAltPattern = /fsGetDoc\s*\(\s*env\s*,\s*['"`]waRaw\/[^'"`]*['"`]/;
   results.push(check(
     "worker.js lee waRaw/<phone> con fsGetDoc",
     () => waRawPattern.test(wk) || waRawAltPattern.test(wk),
