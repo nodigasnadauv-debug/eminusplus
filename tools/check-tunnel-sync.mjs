@@ -27,7 +27,7 @@ function read(file) {
 function checkWorker(content) {
   const checks = [
     { needle: '/api/wa/tunnel-url', label: "endpoint '/api/wa/tunnel-url'" },
-    { needle: 'wa:tunnel:url', label: "key Redis 'wa:tunnel:url'" },
+    { needle: 'waConfig/tunnel', label: "doc Firestore 'waConfig/tunnel'" },
     { needle: 'wahaBase', label: "helper 'wahaBase'" }
   ];
   const results = [];
