@@ -106,14 +106,17 @@ function normalizePhoneMexico(input) {
 }
 
 let canonical;
-try {
-  canonical = normalizePhoneMexico(phoneRaw);
-} catch (err) {
-  console.error(`Error: ${err.message}`);
-  exit(1);
+let chatId;
+if (doExists || (!doDelivered && !doExists)) {
+  // Modos que requieren teléfono: --exists y envío de mensaje
+  try {
+    canonical = normalizePhoneMexico(phoneRaw);
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    exit(1);
+  }
+  chatId = `${canonical}@c.us`;
 }
-
-const chatId = `${canonical}@c.us`;
 
 if (doExists) {
   // Modo --exists: GET check-exists
@@ -156,54 +159,143 @@ if (doExists) {
 } else if (doDelivered) {
   // Modo --delivered: verifica entrega real consultando mensajes de la sesión
   // Primero intentamos el endpoint de mensajes de la sesión (API 2026.11.1 NOWEB)
-  let messagesEndpoint = `${baseUrl}/api/sessions/${encodeURIComponent(session)}/messages?limit=20`;
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-  async function fetchMessages(ep) {
-    const res = await fetch(ep, {
-      method: 'GET',
-      headers: {
-        'X-Api-Key': apiKey
-      },
-      signal: controller.signal
-    });
-    return res;
+  async function fetchWithTimeout(ep, ms = 10000) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), ms);
+    try {
+      const res = await fetch(ep, {
+        method: 'GET',
+        headers: {
+          'X-Api-Key': apiKey
+        },
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      return res;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      throw err;
+    }
   }
 
-  try {
-    let res = await fetchMessages(messagesEndpoint);
-    clearTimeout(timeoutId);
+  // Estrategia 1: intentar endpoint directo de mensajes (puede requerir chatId)
+  // Estrategia 2: obtener chats y luego mensajes de cada chat
+  // Estrategia 3: endpoint alternativo
 
-    if (res.status === 404) {
-      // Endpoint no existe, intentamos descubrir endpoints disponibles en /api/sessions
-      const discoverEndpoint = `${baseUrl}/api/sessions`;
-      const discoverController = new AbortController();
-      const discoverTimeout = setTimeout(() => discoverController.abort(), 10000);
-      try {
-        const discoverRes = await fetch(discoverEndpoint, {
-          method: 'GET',
-          headers: { 'X-Api-Key': apiKey },
-          signal: discoverController.signal
-        });
-        clearTimeout(discoverTimeout);
-        const discoverBody = await discoverRes.text();
-        console.log(`Descubrimiento de /api/sessions: HTTP ${discoverRes.status}`);
-        console.log(discoverBody);
-        if (!discoverRes.ok) {
-          console.error('Error: no se pudo descubrir estructura de sesiones');
-          exit(1);
-        }
-      } catch (discErr) {
-        clearTimeout(discoverTimeout);
-        console.error(`Error descubriendo endpoints: ${discErr.message}`);
-        exit(1);
+  let res = null;
+  let workingEndpoint = null;
+  let msgArray = [];
+
+  // Primero intentamos /api/messages con chatId vacío o wildcard
+  const directEndpoints = [
+    `${baseUrl}/api/messages?session=${encodeURIComponent(session)}&limit=20`,
+    `${baseUrl}/api/messages?session=${encodeURIComponent(session)}&limit=20&chatId=`,
+  ];
+
+  for (const ep of directEndpoints) {
+    try {
+      res = await fetchWithTimeout(ep, 10000);
+      if (res.status !== 404 && res.status !== 400) {
+        workingEndpoint = ep;
+        break;
       }
-      console.error('Error: endpoint /api/sessions/{session}/messages no encontrado (404)');
-      exit(1);
+      if (res.status === 400) {
+        // 400 puede ser por chatId requerido, intentamos siguiente
+        await res.text(); // consumir body para liberar conexión
+      }
+    } catch (err) {
+      // ignorar y probar siguiente
     }
+  }
 
+  // Si no funcionó, intentamos obtener chats y luego mensajes de cada uno
+  if (!workingEndpoint) {
+    try {
+      const chatsRes = await fetchWithTimeout(`${baseUrl}/api/chats?session=${encodeURIComponent(session)}`, 10000);
+      if (chatsRes.ok) {
+        const chatsBody = await chatsRes.text();
+        let chats;
+        try {
+          chats = JSON.parse(chatsBody);
+        } catch (e) {
+          chats = [];
+        }
+        const chatList = Array.isArray(chats) ? chats : (chats.chats || []);
+        
+        // Obtener mensajes de los últimos 5 chats
+        for (const chat of chatList.slice(0, 5)) {
+          const chatId = chat.id || chat.chatId || chat.jid;
+          if (!chatId) continue;
+          try {
+            const msgRes = await fetchWithTimeout(`${baseUrl}/api/messages?session=${encodeURIComponent(session)}&chatId=${encodeURIComponent(chatId)}&limit=20`, 10000);
+            if (msgRes.ok) {
+              const msgBody = await msgRes.text();
+              let msgs;
+              try {
+                msgs = JSON.parse(msgBody);
+              } catch (e) {
+                continue;
+              }
+              const msgsArray = Array.isArray(msgs) ? msgs : (msgs.messages || []);
+              msgArray.push(...msgsArray);
+            }
+          } catch (e) {
+            // ignorar
+          }
+        }
+        workingEndpoint = `${baseUrl}/api/chats + /api/messages per chat`;
+      }
+    } catch (err) {
+      // ignorar
+    }
+  }
+
+  // Si aún no tenemos mensajes, intentamos endpoint de sesión/messages
+  if (msgArray.length === 0 && !workingEndpoint) {
+    const sessionMsgEndpoints = [
+      `${baseUrl}/api/sessions/${encodeURIComponent(session)}/messages?limit=20`,
+      `${baseUrl}/api/${encodeURIComponent(session)}/messages?limit=20`,
+    ];
+    for (const ep of sessionMsgEndpoints) {
+      try {
+        res = await fetchWithTimeout(ep, 10000);
+        if (res.ok) {
+          workingEndpoint = ep;
+          break;
+        }
+      } catch (err) {
+        // ignorar
+      }
+    }
+  }
+
+  if (msgArray.length === 0 && !workingEndpoint) {
+    // Ningún endpoint funcionó, intentamos descubrir en /api/sessions
+    console.log('Ningún endpoint de mensajes respondió (todos 404 o error). Descubriendo /api/sessions...');
+    const discoverController = new AbortController();
+    const discoverTimeout = setTimeout(() => discoverController.abort(), 10000);
+    try {
+      const discoverRes = await fetch(`${baseUrl}/api/sessions`, {
+        method: 'GET',
+        headers: { 'X-Api-Key': apiKey },
+        signal: discoverController.signal
+      });
+      clearTimeout(discoverTimeout);
+      const discoverBody = await discoverRes.text();
+      console.log(`Descubrimiento de /api/sessions: HTTP ${discoverRes.status}`);
+      console.log(discoverBody);
+    } catch (discErr) {
+      clearTimeout(discoverTimeout);
+      console.error(`Error descubriendo endpoints: ${discErr.message}`);
+    }
+    console.error('Error: no se encontró endpoint de mensajes válido');
+    exit(1);
+  }
+
+  console.log(`Usando endpoint: ${workingEndpoint}`);
+
+  try {
     const bodyText = await res.text();
     console.log(`HTTP ${res.status}`);
     // No imprimimos el body crudo completo para no saturar; procesamos JSON
@@ -271,9 +363,8 @@ if (doExists) {
     }
 
   } catch (err) {
-    clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
-      console.error('Error: timeout (15s)');
+      console.error('Error: timeout');
     } else if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND' || err.message.includes('fetch failed')) {
       console.error(`Error de red: ${err.message}`);
     } else {

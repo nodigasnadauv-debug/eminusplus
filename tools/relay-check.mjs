@@ -353,3 +353,144 @@ async function runSend(baseUrl) {
     exit(1);
   }
 }
+
+async function runContract() {
+  const ROOT = resolve('..');
+  const WORKER = resolve(ROOT, 'worker.js');
+  const VM_CYCLE = resolve(ROOT, 'tools', 'vm-cycle.mjs');
+
+  let worker = '';
+  let vmCycle = '';
+
+  try {
+    worker = readFileSync(WORKER, 'utf8');
+  } catch {
+    console.error('Error: no se pudo leer worker.js');
+    exit(1);
+  }
+
+  try {
+    vmCycle = readFileSync(VM_CYCLE, 'utf8');
+  } catch {
+    console.error('Error: no se pudo leer tools/vm-cycle.mjs');
+    exit(1);
+  }
+
+  let pass = 0, fail = 0, gap = 0;
+
+  function ok(label, detail = '') { console.log(`✅ ${label}${detail ? ' — ' + detail : ''}`); pass++; }
+  function bad(label, detail) { console.log(`❌ ${label} — ${detail}`); fail++; }
+  function gapMsg(label, detail) { console.log(`⚠️  ${label} — ${detail}`); gap++; }
+
+  console.log('\n=== CHECK: Contrato VM→cerebro (/api/wa/data) ===');
+
+  // Encontrar el handler real de la ruta (no solo menciones en comentarios/diag)
+  const routeMatch = worker.match(/url\.pathname\s*===\s*["']\/api\/wa\/data["']/);
+  const apiWaDataIdx = routeMatch ? routeMatch.index : worker.indexOf('/api/wa/data');
+
+  // 1. worker.js contiene '/api/wa/data' y valida X-VM-Key cerca de la ruta
+  if (apiWaDataIdx !== -1) {
+    // Buscar X-VM-Key en un rango razonable alrededor de la ruta (±800 chars)
+    const contextStart = Math.max(0, apiWaDataIdx - 200);
+    const contextEnd = Math.min(worker.length, apiWaDataIdx + 800);
+    const context = worker.slice(contextStart, contextEnd);
+    if (context.includes('X-VM-Key')) {
+      ok('worker.js contiene /api/wa/data y valida X-VM-Key en esa ruta');
+    } else {
+      bad('worker.js tiene /api/wa/data pero NO valida X-VM-Key cerca de la ruta');
+    }
+  } else {
+    bad('ruta /api/wa/data ausente — contrato VM→cerebro roto');
+  }
+
+  // 2. worker.js valida phone en /api/wa/data (normalizePhoneMX o equivalente)
+  if (apiWaDataIdx !== -1) {
+    const contextStart = Math.max(0, apiWaDataIdx - 200);
+    const contextEnd = Math.min(worker.length, apiWaDataIdx + 1200);
+    const context = worker.slice(contextStart, contextEnd);
+    const hasNormalize = /normalizePhoneMX|normalizePhone|cleanPhone|sanitizePhone/.test(context);
+    if (hasNormalize) {
+      ok('worker.js valida/normaliza phone en /api/wa/data (normalizePhoneMX o equivalente)');
+    } else {
+      // Buscar en todo el archivo como fallback
+      if (/normalizePhoneMX/.test(worker)) {
+        gapMsg('normalizePhoneMX existe en worker.js pero no confirmado cerca de /api/wa/data (contexto ampliado)');
+      } else {
+        bad('worker.js NO valida phone en /api/wa/data (sin normalizePhoneMX ni equivalente)');
+      }
+    }
+  } else {
+    bad('ruta /api/wa/data ausente — contrato VM→cerebro roto');
+  }
+
+  // 3. worker.js guarda 'waRaw/' con fsSetDoc y updatedAt en el contexto de /api/wa/data
+  if (apiWaDataIdx !== -1) {
+    const contextStart = Math.max(0, apiWaDataIdx - 200);
+    const contextEnd = Math.min(worker.length, apiWaDataIdx + 2000);
+    const context = worker.slice(contextStart, contextEnd);
+    const hasWaRaw = context.includes('waRaw/');
+    const hasFsSetDoc = context.includes('fsSetDoc');
+    const hasUpdatedAt = /updatedAt\s*:\s*Date\.now\(\)/.test(context) || /updatedAt\s*:\s*\d+/.test(context);
+    if (hasWaRaw && hasFsSetDoc && hasUpdatedAt) {
+      ok('worker.js guarda waRaw/ con fsSetDoc y updatedAt', 'en /api/wa/data');
+    } else if (hasWaRaw && hasFsSetDoc) {
+      gapMsg('worker.js guarda waRaw/ con fsSetDoc', 'en /api/wa/data pero updatedAt no confirmado en el patrón');
+    } else if (hasWaRaw) {
+      bad('worker.js referencia waRaw/', 'en /api/wa/data pero NO usa fsSetDoc para guardar');
+    } else {
+      bad('worker.js NO guarda waRaw/ con fsSetDoc y updatedAt', 'en /api/wa/data');
+    }
+  } else {
+    bad('ruta /api/wa/data ausente', '— contrato VM→cerebro roto');
+  }
+
+  // 4. El cuerpo esperado incluye courses y activities (buscar body.courses / body.activities en contexto de /api/wa/data)
+  if (apiWaDataIdx !== -1) {
+    const contextStart = Math.max(0, apiWaDataIdx - 200);
+    const contextEnd = Math.min(worker.length, apiWaDataIdx + 2000);
+    const context = worker.slice(contextStart, contextEnd);
+    const hasBodyCourses = /body\.courses/.test(context);
+    const hasBodyActivities = /body\.activities/.test(context);
+    if (hasBodyCourses && hasBodyActivities) {
+      ok('worker.js espera body.courses y body.activities', 'en /api/wa/data');
+    } else if (hasBodyCourses || hasBodyActivities) {
+      bad(`worker.js espera ${hasBodyCourses ? 'body.courses' : ''} ${hasBodyActivities ? 'body.activities' : ''}`, 'en /api/wa/data pero FALTA el otro');
+    } else {
+      bad('worker.js NO espera body.courses y body.activities', 'en /api/wa/data');
+    }
+  } else {
+    bad('ruta /api/wa/data ausente', '— contrato VM→cerebro roto');
+  }
+
+  // 5. tools/vm-cycle.mjs hace POST a /api/wa/data con X-VM-Key y body con courses+activities
+  const vmHasPost = vmCycle.includes('/api/wa/data');
+  const vmHasXVMKey = vmCycle.includes('X-VM-Key');
+  const vmHasCourses = /body:.*JSON\.stringify.*\{[^}]*courses/.test(vmCycle) || /courses.*activities/.test(vmCycle);
+  const vmHasActivities = /activities/.test(vmCycle);
+  if (vmHasPost && vmHasXVMKey && vmHasCourses && vmHasActivities) {
+    ok('tools/vm-cycle.mjs hace POST a /api/wa/data con X-VM-Key y body {courses, activities}');
+  } else {
+    const missing = [];
+    if (!vmHasPost) missing.push('POST /api/wa/data');
+    if (!vmHasXVMKey) missing.push('X-VM-Key header');
+    if (!vmHasCourses) missing.push('courses en body');
+    if (!vmHasActivities) missing.push('activities en body');
+    bad(`tools/vm-cycle.mjs FALTA: ${missing.join(', ')}`);
+  }
+
+  console.log('\n=== RESUMEN CONTRATO ===');
+  console.log(`✅ PASS: ${pass}`);
+  console.log(`❌ FAIL: ${fail}`);
+  console.log(`⚠️  GAP:  ${gap}`);
+
+  if (fail > 0) {
+    console.log('\n🚨 CONTRATO ROTO — hay FAILs que bloquean el flujo VM→cerebro.');
+    process.exit(1);
+  } else if (gap > 0) {
+    console.log('\n⚠️  CONTRATO OK con GAPs — revisar items marcados.');
+    process.exit(0);
+  } else {
+    console.log('\n✅ CONTRATO OK — todos los checks pasan.');
+    process.exit(0);
+  }
+}
