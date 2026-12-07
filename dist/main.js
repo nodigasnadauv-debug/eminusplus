@@ -12102,9 +12102,9 @@ if(!window.__epWaDelegationBound){
     const target = e.target;
 
     // Botones por id: ep-wa-enroll, ep-wa-verify, ep-wa-back-phone, ep-wa-change-phone,
-    // ep-wa-register-account, ep-wa-unregister, ep-notif-wa-test
+    // ep-wa-register-account, ep-wa-unregister
     const btnId = target.id;
-    if (btnId && (btnId.startsWith('ep-wa-') || btnId === 'ep-notif-wa-test')) {
+    if (btnId && btnId.startsWith('ep-wa-')) {
       e.preventDefault();
       e.stopPropagation();
       __epWaHandleClick(target, btnId);
@@ -12120,51 +12120,6 @@ if(!window.__epWaDelegationBound){
       return;
     }
 
-    // Recordatorios: crear
-    const remCreateBtn = target.closest('.ep-reminder-create');
-    if (remCreateBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
-      const timeInput = ntfSec?.querySelector('.ep-reminder-time');
-      const daysInput = ntfSec?.querySelector('.ep-reminder-days');
-      const textInput = ntfSec?.querySelector('.ep-reminder-text');
-      const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
-      const setStatus = (msg, type) => {
-        if (!statusEl) return;
-        const errorColor = '#ef4444', okColor = 'var(--ep-accent)', muted = isDark ? '#94a3b8' : '#64748b';
-        statusEl.textContent = msg;
-        statusEl.style.color = type === 'error' ? errorColor : (type === 'ok' ? okColor : muted);
-      };
-      if (!timeInput || !daysInput || !textInput) { setStatus('Error: campos no encontrados', 'error'); return; }
-      const time = timeInput.value.trim();
-      const days = daysInput.value.trim();
-      const text = textInput.value.trim();
-      if (!/^\d{2}:\d{2}$/.test(time)) { setStatus('Hora inválida (usa HH:MM)', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
-      if (!days) { setStatus('Días requeridos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
-      if (!text) { setStatus('Texto requerido', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
-      remCreateBtn.disabled = true; remCreateBtn.textContent = 'Creando...';
-      chrome.runtime.sendMessage({ action: 'epWaReminderCreate', time, days, text }, (resp) => {
-        void chrome.runtime.lastError;
-        remCreateBtn.disabled = false; remCreateBtn.textContent = 'Crear recordatorio';
-        if (resp && resp.ok) {
-          setStatus('Recordatorio creado', 'ok');
-          timeInput.value = ''; textInput.value = '';
-          // Recargar lista local y repintar
-          __epnPaint();
-        } else {
-          const err = resp?.error || 'Error desconocido';
-          let msg = 'No se pudo crear';
-          if (err === 'relink') msg = 'Volvé a verificar tu WhatsApp';
-          else if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
-          else msg = 'Error: ' + err;
-          setStatus(msg, 'error');
-        }
-        try{ navigator.vibrate?.(10); }catch{}
-      });
-      return;
-    }
-
     // Recordatorios: eliminar
     const remDelBtn = target.closest('.ep-reminder-del');
     if (remDelBtn) {
@@ -12174,6 +12129,7 @@ if(!window.__epWaDelegationBound){
       if (!remId) return;
       const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
       const statusEl = ntfSec?.querySelector('#ep-notif-wa-status');
+      const isDark = !!loadEpConfig().dark;
       const setStatus = (msg, type) => {
         if (!statusEl) return;
         const errorColor = '#ef4444', okColor = 'var(--ep-accent)', muted = isDark ? '#94a3b8' : '#64748b';
@@ -12254,7 +12210,11 @@ if(!window.__epWaDelegationBound){
 // ===== WHATSAPP FLOW — PAINT MACHINE (GLOBAL SCOPE for delegation) =====
 // Premium, accessible credential fields. Scoped styles; no dependencies.
 const EP_WA_PREMIUM_CSS = `
-.ep-wa-section-title{font-size:13px;font-weight:650;color:inherit;text-align:center;letter-spacing:.01em;}
+.ep-wa-section-title{margin:0;font-size:13px;font-weight:650;color:inherit;text-align:center;letter-spacing:.01em;}
+.ep-wa-privacy__title{display:flex;align-items:center;justify-content:center;gap:7px;color:inherit;text-align:center;font-size:13px;line-height:1.25;}
+.ep-wa-privacy__title svg{color:var(--ep-accent);}
+.ep-wa-privacy__summary{overflow-wrap:anywhere;}
+.ep-wa-privacy__trust{margin-top:1px;}
 .ep-wa-privacy-note{color:inherit;}
 .ep-wa-credentials{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:12px 14px;margin:0;border-radius:14px;border:1px solid var(--ep-wa-border,#334155);background:var(--ep-wa-surface-2,#0f172a);color:var(--ep-wa-text,#f1f5f9);}
 .ep-wa-credentials *{box-sizing:border-box;}
@@ -12423,13 +12383,23 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     const chipStyle = (active) => `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${active ? accent : (isDark ? '#334155' : '#e2e8f0')}; background:${active ? (isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)') : 'transparent'}; color:${active ? accent : (isDark ? '#cbd5e1' : '#475569')}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
-        <div class="ep-wa-section-title">¿Qué quieres recibir?</div>
-        <section role="note" aria-labelledby="ep-wa-privacy-heading" style="color:${isDark ? '#f1f5f9' : '#0f172a'}; display:flex; flex-direction:column; gap:6px; padding:12px 14px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
-          <div id="ep-wa-privacy-heading" style="font-size:11px; font-weight:650; letter-spacing:0.02em;">Información y privacidad</div>
-          <div style="font-size:11px; color:${muted}; line-height:1.5;">
+        <section class="ep-wa-privacy" role="note" aria-labelledby="ep-wa-privacy-heading" style="color:${isDark ? '#f1f5f9' : '#0f172a'}; display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:12px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#475569' : '#cbd5e1'};">
+          <h2 id="ep-wa-privacy-heading" class="ep-wa-section-title ep-wa-privacy__title" style="color:${isDark ? '#f1f5f9' : '#0f172a'};">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;">
+              <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <span>Información y privacidad</span>
+          </h2>
+          <p class="ep-wa-privacy__summary" style="margin:0; font-size:12px; color:${isDark ? '#cbd5e1' : '#475569'}; line-height:1.55;">
             Eminus Plus solo informa. No modifica ni entrega tareas por ti. Con tu permiso, consulta pendientes y renueva tu sesión de Eminus.
+          </p>
+          <div class="ep-wa-privacy__trust" style="display:flex; flex-wrap:wrap; gap:6px;">
+            <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin venta de datos</span>
+            <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin gestiones por ti</span>
+            <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Control total</span>
           </div>
-          <details style="font-size:11px; color:${muted}; line-height:1.45;">
+          <details style="font-size:11px; color:${isDark ? '#cbd5e1' : '#475569'}; line-height:1.45;">
             <summary style="cursor:pointer; list-style-position:inside;">Ver condiciones y control</summary>
             <ul style="margin:6px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
               <li>No vendemos tus datos; los usamos para enviarte avisos.</li>
@@ -12515,33 +12485,10 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         </div>
         <div id="ep-wa-summary" style="font-size:12px; color:${muted}; text-align:center;">${summary}</div>
 
-        <!-- Crear recordatorio -->
-        <div style="display:flex; flex-direction:column; gap:10px; padding-top:6px; border-top:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
-          <div style="font-size:12px; font-weight:600; color:#0f172a;">Crear recordatorio</div>
-          <div style="display:flex; flex-direction:column; gap:8px;">
-            <div style="display:flex; gap:8px; align-items:flex-end;">
-              <div style="flex:1;">
-                <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Hora (HH:MM, zona México)</div>
-                <input type="time" class="ep-config-input ep-reminder-time" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; font-family:monospace; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
-              </div>
-              <div style="flex:1;">
-                <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Días (ej: 1,2,3,4,5)</div>
-                <input type="text" class="ep-config-input ep-reminder-days" value="1,2,3,4,5" placeholder="1,2,3,4,5" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; font-family:monospace; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
-              </div>
-            </div>
-            <div>
-              <div style="font-size:11px; color:${muted}; margin-bottom:2px;">Texto del recordatorio (ej: Entregar tarea de Cálculo)</div>
-              <input type="text" class="ep-config-input ep-reminder-text" placeholder="Ej: Entregar tarea de Cálculo" style="width:100%; padding:10px 12px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:8px; font-size:13px; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none;">
-            </div>
-            <button class="ep-config-btn ep-reminder-create" style="${primaryBtnStyle}">Crear recordatorio</button>
-          </div>
-        </div>
-
         <!-- Lista de recordatorios guardados -->
         ${remindersHtml}
 
         <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
-        <button class="ep-config-btn" id="ep-notif-wa-test" style="${primaryBtnStyle}">Probar</button>
         <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>
       </div>`;
   }
@@ -12773,17 +12720,6 @@ function __epWaHandleClick(btn, id) {
         } else {
           setStatus('No se pudo, intentá de nuevo', 'error');
         }
-        try{ navigator.vibrate?.(10); }catch{}
-      });
-      break;
-    }
-    case 'ep-notif-wa-test': {
-      chrome.runtime.sendMessage({ action: 'epNotifTest' }, (resp) => {
-        void chrome.runtime.lastError;
-        const wa = resp?.waha;
-        if (wa && wa.ok) setStatus('WhatsApp: enviado OK', 'ok');
-        else if (wa && wa.ok === false) setStatus('WhatsApp: error ' + (wa.error || 'desconocido'), 'error');
-        else setStatus('WhatsApp: no configurado', 'neutral');
         try{ navigator.vibrate?.(10); }catch{}
       });
       break;
@@ -13527,13 +13463,6 @@ function renderEpConfigSections(w){
             <div class="ep-cfg-desc" id="ep-notif-hint"></div>
           </div>
         </div>
-        <div style="margin-top:10px;">
-          <button class="ep-config-btn" id="ep-notif-test" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Enviar notificación de prueba</button>
-        </div>
-        <div style="margin-top:8px;">
-          <button class="ep-config-btn" id="ep-notif-wa-test" style="width:auto; padding:0 12px; height:30px; font-size:11px;">Probar WhatsApp</button>
-          <div id="ep-notif-wa-status" style="margin-top:6px; font-size:12px; font-weight:600; color:#0f172a;"></div>
-        </div>
       </div>
     `;
     // Helper: determina el paso actual según cfg + estado de cuenta (respuesta epWaAccountStatus)
@@ -13571,11 +13500,6 @@ function renderEpConfigSections(w){
         __epnPaint();
       });
     });
-    ntfSec.querySelector('#ep-notif-test')?.addEventListener('click', ()=>{
-      try { chrome.runtime.sendMessage({ action:'epNotifTest' }, () => { void chrome.runtime.lastError; }); } catch {}
-      try{ navigator.vibrate?.(10); }catch{}
-    });
-    // ep-notif-wa-test click is now DELEGATED (F04) — handled by __epWaHandleClick
     // Revisión manual COMPLETA: tocar el estado "Notificaciones activas" fuerza un
     // check del SW (misma lógica que alarm/startup — sin depender de la consola del SW)
     const _stChk = ntfSec.querySelector('#ep-notif-status');

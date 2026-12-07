@@ -132,19 +132,8 @@ function main() {
     gaps.push('ep_waha_last_v1 storage');
   }
 
-  // 6. Handler epNotifTest incluye 'waha' en respuesta
-  console.log('\n=== 6. epNotifTest incluye waha ===');
-  // Buscar que epNotifTest use waha en sendResponse (puede estar en callback async)
-  const hasNotifTestWaha = /epNotifTest[\s\S]{0,1000}?sendResponse\([\s\S]{0,200}?waha/.test(code);
-  if (hasNotifTestWaha) {
-    allOk &= pass('epNotifTest incluye waha en respuesta');
-  } else {
-    allOk &= fail('epNotifTest no incluye waha');
-    gaps.push('epNotifTest waha response');
-  }
-
-  // 7. epnSanitizePhone — lógica de prefijo canónico México (521)
-  console.log('\n=== 7. epnSanitizePhone: prefijo canónico México (521) ===');
+  // 6. epnSanitizePhone — lógica de prefijo canónico México (521)
+  console.log('\n=== 6. epnSanitizePhone: prefijo canónico México (521) ===');
   const sanitizePhoneBody = extractFunctionBody(code, 'epnSanitizePhone');
   if (sanitizePhoneBody) {
     const has521 = /521/.test(sanitizePhoneBody);

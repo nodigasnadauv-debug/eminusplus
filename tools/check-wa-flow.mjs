@@ -151,7 +151,6 @@ const actions = [
   'epWaRegisterAccount',
   'epWaUnregisterAccount',
   'epWaAccountStatus',
-  'epNotifTest',
   'epWaStatus'
 ];
 for (const act of actions) {

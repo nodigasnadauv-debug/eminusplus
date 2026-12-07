@@ -82,7 +82,7 @@ console.log('\n=== CHECK 2: IDs de controles ↔ handlers (main.js) ===');
 const flowIds = [
   'ep-wa-enroll', 'ep-wa-verify', 'ep-wa-back-phone', 'ep-wa-change-phone',
   'ep-wa-register-account', 'ep-wa-unregister',
-  'ep-notif-wa-test', 'ep-notif-wa-status', 'ep-wa-account-status',
+  'ep-notif-wa-status', 'ep-wa-account-status',
   'ep-wa-step-card',
   'ep-wa-otp' // input del código
   // input del teléfono usa data-waha-field="phone", no id fijo
@@ -120,11 +120,6 @@ if (/btnId\.startsWith\(['"]ep-wa-['"]\)/.test(main)) {
   flowIds.filter(id => id.startsWith('ep-wa-')).forEach(id => referencedIds.add(id));
 }
 
-// ep-notif-wa-test is explicitly checked in delegation condition
-if (/btnId\s*===\s*['"]ep-notif-wa-test['"]/.test(main)) {
-  referencedIds.add('ep-notif-wa-test');
-}
-
 // data-waha-field="phone" for phone input
 if (/data-waha-field\s*=\s*["']phone["']/.test(main)) {
   referencedIds.add('phone-input');
@@ -151,7 +146,7 @@ console.log('\n=== CHECK 3: Acciones SW ↔ handlers (background.js) ===');
 
 const swActions = [
   'epWaEnroll', 'epWaVerify', 'epWaRegisterAccount',
-  'epWaUnregisterAccount', 'epWaAccountStatus', 'epNotifTest'
+  'epWaUnregisterAccount', 'epWaAccountStatus'
 ];
 
 for (const action of swActions) {

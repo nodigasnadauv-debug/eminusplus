@@ -47,7 +47,7 @@ Un servicio programado en la nube revisa tus pendientes aunque tu computadora es
 | **Mantener sesión abierta** | Ocasional (≈ cada 2–3 semanas) | Abrir la extensión/página de Eminus con la sesión iniciada refresca silenciosamente el token antes de que caduque a los 30 días. Si el token expira, la revisión en la nube deja de procesar esa cuenta hasta que se refresca. |
 
 ## Prueba
-Usá el botón **Probar WhatsApp** en los ajustes. Si llega el mensaje, todo funciona.
+Activa un aviso desde Eminus. Si recibes el mensaje en WhatsApp, todo funciona.
 
 **Formato del mensaje (plantilla "Eminus Plus"):**
 

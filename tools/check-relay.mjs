@@ -317,20 +317,39 @@ if (reminderDelRoute) {
   gap('worker.js no tiene ruta /api/wa/reminder-del detectable (H01)');
 }
 
-// 12. main.js tiene UI de recordatorios (inputs + botones + lista)
+// 12. main.js conserva reminders existentes + borrado; no renderiza creación/test
 const main = read(path.join(ROOT, 'dist', 'main.js'));
 const mainReminderUI = [
-  'ep-reminder-create',
   'ep-reminder-del',
-  'ep-reminder-time',
-  'ep-reminder-days',
-  'ep-reminder-text',
-  'Crear recordatorio',
   'Eliminar'
 ];
 for (const s of mainReminderUI) {
   if (main.includes(s)) pass(`dist/main.js tiene UI recordatorios: "${s}"`);
   else gap(`dist/main.js NO tiene UI recordatorios: "${s}" (H01)`);
+}
+for (const s of [
+  'Crear recordatorio',
+  'ep-reminder-create',
+  'ep-reminder-time',
+  'ep-reminder-days',
+  'ep-reminder-text',
+  'Probar',
+  'probar',
+  'Probar WhatsApp',
+  'Enviar notificación de prueba',
+  'ep-notif-test',
+  'ep-notif-wa-test',
+  'epNotifTest',
+  'epnNotifTest',
+  '¿Qué quieres recibir?',
+  'Aviso tranquilo'
+]) {
+  if (!main.includes(s)) pass(`dist/main.js NO renderiza controles/copy retirados: "${s}"`);
+  else gap(`dist/main.js todavía contiene controles/copy retirados: "${s}"`);
+}
+for (const s of ['Información y privacidad', 'Guardar credenciales', 'Sin venta de datos', 'Sin gestiones por ti', 'Control total']) {
+  if (main.includes(s)) pass(`dist/main.js incluye copy seguro/claro: "${s}"`);
+  else gap(`dist/main.js NO incluye copy seguro/claro: "${s}"`);
 }
 
 // 13. I03 — worker.js NO fetchea 'eminus.uv.mx' (cero ocurrencias; ignora /api/miuv/)
