@@ -190,11 +190,7 @@ async function emLogin(user, pass) {
   return { jwt: data.accessToken, exp, jar: res.jar }
 }
 
-// credenciales desde Firestore miuv/<docId>
-function fsStringField(fields, key) {
-  const v = fields?.[key]
-  return v?.stringValue ?? v?.integerValue ?? ""
-}
+// credenciales Eminus por phone / global (Firestore `eminusplus` vía relay)
 
 async function emCredsFromDoc(docId) {
   // Credenciales Eminus en Firestore `eminusplus` `waConfig/eminusCreds`,
@@ -384,3 +380,4 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+
