@@ -1,5 +1,6 @@
 // language: JavaScript, file: tools/eminus-auto-renew.mjs, target: Node 20+, run: node tools/eminus-auto-renew.mjs --help
 // Renovación automática del token de Eminus (patrón verificado de stn.os)
+// Exports: emLogin, emEncryptPassword, jwtExp, renewPhone, getCredentialsForPhone
 // CLI: node tools/eminus-auto-renew.mjs [--file <path>] [--docId <docId>] [--check] [--stdout-token]
 
 import fs from "node:fs"
@@ -233,6 +234,44 @@ async function getCredentials(docIdEnv) {
 const SESSION_TTL = 7200      // sesión Eminus ~2 h
 const RENEW_BEFORE = 300      // renovar 5 min antes de exp
 
+// Multi-tenant: obtener credenciales por teléfono desde el relay
+// Orden: 1) relay con query ?phone=  2) fallback global (env/Firestore) SOLO si el phone no tiene creds propias
+async function getCredentialsForPhone(phone) {
+  // 1) Relay con phone-specific creds
+  if (VM_KEY) {
+    const headers = { "X-VM-Key": VM_KEY, "Origin": "chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf" }
+    try {
+      const r = await fetch(RELAY_URL + "/api/wa/eminus-creds?phone=" + encodeURIComponent(phone), { headers })
+      if (r.ok) {
+        const j = await r.json().catch(() => null)
+        if (j?.ok) {
+          const emUser = String(j.emUser || "").trim()
+          const emPass = String(j.emPass || "").trim()
+          if (emUser && emPass) return { emUser, emPass, source: "relay" }
+        }
+      }
+    } catch {}
+  }
+  // 2) Fallback global (env → Firestore) — SOLO si el phone NO tiene creds propias
+  // Usamos getCredentials sin docId para que use env o Firestore waConfig/eminusCreds
+  const globalCreds = await getCredentials(null)
+  return { ...globalCreds, source: "global" }
+}
+
+// Renovación por teléfono — API para VM fan-out (no usa CLI)
+export async function renewPhone(phone, { ifNeeded = true, session = null } = {}) {
+  const now = Math.floor(Date.now() / 1000)
+  if (ifNeeded && session?.jwt && session?.exp && (session.exp - now > RENEW_BEFORE)) {
+    return { jwt: session.jwt, exp: session.exp, renewed: false, session }
+  }
+  const creds = await getCredentialsForPhone(phone)
+  const { jwt, exp, jar } = await emLogin(creds.emUser, creds.emPass)
+  const newSession = { jwt, exp, jar }
+  return { jwt, exp, renewed: true, session: newSession, expAt: exp }
+}
+
+export { emLogin, emEncryptPassword, jwtExp, getCredentialsForPhone }
+
 function jwtExp(token) {
   try {
     const payloadB = String(token).split(".")[1] || ""
@@ -256,6 +295,7 @@ function printHelp() {
 Opciones:
   --file <path>       Escribe el token en el archivo (chmod 600 best-effort)
   --docId <docId>     (compat) Id del doc; las credenciales viven en Firestore eminusplus waConfig/eminusCreds
+  --phone <P>         Teléfono para credenciales multi-tenant (query al relay ?phone=)
   --check             No imprime el token; imprime metadata: OK token len=N exp=<epoch> user check
   --stdout-token      Imprime el token en stdout (explícito, para piping)
   --if-needed         Renueva sólo si el JWT actual (en --file o EMINUS_TOKEN) vence en <300 s (5 min); si no, no-op
@@ -343,4 +383,4 @@ async function main() {
   }
 }
 
-main()
+if (process.argv[1] === fileURLToPath(import.meta.url)) main()

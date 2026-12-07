@@ -452,16 +452,42 @@ export default {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        // FEATURE MT — multi-tenant por número: credenciales de Eminus por usuario
+        // (eminususer + eminuspass). Eminus token legacy (JWT) sigue aceptado como
+        // fallback, pero no se exige. NUNCA se devuelven contraseñas.
         const eminusToken = String(body.eminusToken || '').trim();
-        if (!eminusToken) return new Response(JSON.stringify({ ok: false, error: 'eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const schedule = body.schedule || {};
-        const reminders = Array.isArray(body.reminders) ? body.reminders : [];
-        const onNew = Boolean(body.onNew);
-        const onDue = Boolean(body.onDue);
+        const eminususer = String(body.eminususer || body.eminusUser || '').trim();
+        const eminuspass = String(body.eminuspass || body.eminusPass || '').trim();
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const account = { phone, eminusToken, schedule, reminders, onNew, onDue, updatedAt: Date.now() };
+        const existing = (await fsGetDoc(env, `waAccts/${phone}`)) || {};
+        // Credenciales nuevas O ya guardadas. Una cuenta EXISTENTE puede
+        // re-POSTear sólo toggles/recordatorios (onDue/onNew, campana) sin
+        // reenviar user/password; merge conserva lo guardado. 
+        const hasCreds =
+          (eminususer && eminuspass) ||
+          (eminusToken) ||
+          (String(existing.eminususer || existing.eminusUser || '').trim() && String(existing.eminuspass || existing.eminusPass || '').trim()) ||
+          (String(existing.eminusToken || '').trim());
+        if (!hasCreds) return new Response(JSON.stringify({ ok: false, error: 'eminususer/eminuspass o eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        // MERGE: no perder campos previos (recordatorios, campanas, toggles,
+        // credenciales, programación) cuando la extensión re-pushea la cuenta.
+        const schedule = body.schedule ?? existing.schedule ?? {};
+        const reminders = Array.isArray(body.reminders) ? body.reminders : (Array.isArray(existing.reminders) ? existing.reminders : []);
+        const onNew = body.onNew === undefined ? Boolean(existing.onNew) : Boolean(body.onNew);
+        const onDue = body.onDue === undefined ? Boolean(existing.onDue) : Boolean(body.onDue);
+        const account = {
+          phone,
+          eminusToken: eminusToken || String(existing.eminusToken || '').trim(),
+          eminususer: eminususer || String(existing.eminususer || existing.eminusUser || '').trim(),
+          eminuspass: eminuspass || String(existing.eminuspass || existing.eminusPass || '').trim(),
+          schedule,
+          reminders,
+          onNew,
+          onDue,
+          updatedAt: Date.now(),
+        };
         const ok = await fsSetDoc(env, `waAccts/${phone}`, account);
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar la cuenta' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
@@ -754,13 +780,57 @@ export default {
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
-        const emUser = String(doc?.eminususer || '').trim();
-        const emPass = String(doc?.eminuspass || '').trim();
-        if (!emUser || !emPass) {
-          return new Response(JSON.stringify({ ok: false, error: 'credenciales no configuradas en waConfig/eminusCreds' }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
+        // Multi-tenant: credenciales por teléfono (waAccts/<phone>) con
+        // fallback al doc global waConfig/eminusCreds. NUNCA se loguean;
+        // respuesta solo para VM con X-VM-Key. 
+        const phoneRaw = url.searchParams.get('phone') || '';
+        const phone = phoneRaw ? normalizePhoneMX(phoneRaw) : '';
+        let emUser = '', emPass = '', source = '';
+        if (phone) {
+          const acct = await fsGetDoc(env, `waAccts/${phone}`);
+          emUser = String(acct?.eminususer || acct?.eminusUser || '').trim();
+          emPass = String(acct?.eminuspass || acct?.eminusPass || '').trim();
+          if (emUser && emPass) source = `waAccts/${phone}`;
         }
-        return new Response(JSON.stringify({ ok: true, emUser, emPass }), { headers: { ...cors, "Content-Type": "application/json" } });
+        if (!emUser || !emPass) {
+          const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
+          emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
+          emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
+          if (emUser && emPass) source = 'waConfig/eminusCreds';
+        }
+        if (!emUser || !emPass) {
+          return new Response(JSON.stringify({ ok: false, error: 'credenciales no configuradas en waAccts/<phone> ni waConfig/eminusCreds' }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true, emUser, emPass, source }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: 'error interno' }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+
+    // FEATURE MT — lista de usuarios (VM scheduler): NUNCA incluir contraseñas/tokens
+    if (url.pathname === "/api/wa/accounts" && req.method === "GET") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const docs = await fsListDocs(env, 'waAccts');
+        const accounts = (Array.isArray(docs) ? docs : []).map(a => ({
+          phone: String(a.phone || '').trim(),
+          onNew: Boolean(a.onNew),
+          onDue: Boolean(a.onDue),
+          hasEminusCreds: Boolean(String(a.eminususer || a.eminusUser || '').trim() && String(a.eminuspass || a.eminusPass || '').trim()),
+          hasEminusToken: Boolean(String(a.eminusToken || '').trim()),
+          updatedAt: a.updatedAt || 0,
+        })).filter(a => a.phone);
+        return new Response(JSON.stringify({ ok: true, accounts }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: 'error interno' }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }

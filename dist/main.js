@@ -215,6 +215,10 @@ function __ep_bgSave(u){
     }).catch(e=>{ try{ console.error('[EP] bg: error leyendo chrome.storage', e); }catch{} });
   }catch{}
 })();
+// Escape HTML para valores de input (evita inyección al renderizar value)
+function epWaHtmlEsc(s){
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 // Importación: valida imagen/video. Imágenes estáticas grandes se reencodifican a
 // ≤2560px para conservar el arranque instantáneo; GIF animado y video van TAL CUAL
 // (canvas perdería el movimiento) — si exceden el espejo síncrono, solo chrome.storage.
@@ -12217,6 +12221,17 @@ if(!window.__epWaDelegationBound){
       const clean = t.value.replace(/\D/g, '').slice(0, 6);
       if (clean !== t.value) t.value = clean;
     }
+    // Credenciales Eminus en step 'modos'
+    if (t.matches('[data-waha-field="eminususer"]') || t.matches('[data-waha-field="eminuspass"]')) {
+      clearTimeout(t.__ep_debounce);
+      t.__ep_debounce = setTimeout(() => {
+        const cur = loadEpConfig();
+        if (!cur.waha) cur.waha = {};
+        if (t.matches('[data-waha-field="eminususer"]')) cur.waha.eminususer = t.value.trim();
+        if (t.matches('[data-waha-field="eminuspass"]')) cur.waha.eminuspass = t.value.trim();
+        saveEpConfig(cur);
+      }, 400);
+    }
   }, true);
 
   document.addEventListener('blur', (e) => {
@@ -12274,7 +12289,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   // __ep_restoreActive -> renderEpConfigSections -> __epnPaint volvia a pintar
   // aunque nada hubiera cambiado (ese era el "regreso al inicio" en Configuracion >
   // Avisos). La firma cubre paso + telefono + modos: los cambios reales si repintan.
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue)].join('|');
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(!!w.eminususer), String(!!w.eminuspass)].join('|');
   const _paintedStep = card.querySelector('.ep-wa-step');
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12357,6 +12372,14 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <div style="font-size:13px; font-weight:600; color:#0f172a; text-align:center;">¿Qué quieres recibir?</div>
+        <div style="display:flex; flex-direction:column; gap:8px; padding-bottom:4px; border-bottom:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+          <div style="font-size:12px; font-weight:600;">Tu cuenta de Eminus</div>
+          <label style="font-size:11px; color:${muted};">Usuario / matrícula</label>
+          <input type="text" class="ep-config-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder="Usuario de Eminus">
+          <label style="font-size:11px; color:${muted};">Contraseña</label>
+          <input type="password" class="ep-config-input" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" value="${epWaHtmlEsc(w.eminuspass || '')}" placeholder="Contraseña de Eminus">
+          <div style="font-size:11px; color:${muted};">Para que el servidor renueve tu sesión. No se muestra a otros.</div>
+        </div>
         <div style="display:flex; gap:10px;">
           <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>

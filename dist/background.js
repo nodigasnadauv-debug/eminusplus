@@ -1600,12 +1600,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!tok || !tok.token) {
           return sendResponse({ ok: false, error: 'sin verificar', code: 'relink' });
         }
-        // 2) Eminus token debe existir (sesión Eminus activa)
-        const eminusTokenData = await chrome.storage.local.get(['ep_eminus_token']);
-        if (!eminusTokenData || !eminusTokenData.ep_eminus_token) {
-          return sendResponse({ ok: false, error: 'no_session', code: 'no_session' });
-        }
-        // 3) Push real — epnPushAccount ya usa epnRelayPost con X-EP-Token y timeout 10s
+        // 2) Push real — epnPushAccount ya usa epnRelayPost con X-EP-Token y timeout 10s
+        // epnCollectAccountPayload valida credenciales (user+pass O token)
         const res = await epnPushAccount();
         // Mapea códigos de error accionables
         if (!res.ok) {
@@ -1740,8 +1736,10 @@ async function epnReadSettings() {
     key: wahaCfg.key || WAHA_KEY_INTERNO,
     session: wahaCfg.session || WAHA_SESSION_INTERNO,
     phone: wahaCfg.phone || '',
-    onNew: false, // default OFF (antes era true)
-    onDue: false, // default OFF
+    onNew: !!wahaCfg.onNew,
+    onDue: !!wahaCfg.onDue,
+    eminususer: wahaCfg.eminususer || '',
+    eminuspass: wahaCfg.eminuspass || '',
     // Relay: por defecto TRUE — usa worker en vez de WAHA directo (solo operador usa WAHA directo)
     relayEnabled: wahaCfg.relayEnabled !== false,
     relayUrl: wahaCfg.relayUrl || RELAY_URL_INTERNO,
@@ -1915,7 +1913,7 @@ async function epnCollectAccountPayload(phone) {
   const cleanPhone = epnSanitizePhone(phone);
   if (!cleanPhone) return { ok: false, error: 'Teléfono inválido', code: 'phone_invalido' };
 
-  // Eminus token: enviar como STRING (worker espera String(body.eminusToken||'').trim())
+  // Eminus token: sigue leyendo ep_eminus_token como hoy (eminusToken), pero NO exigirlo
   let eminusToken = '';
   try {
     const r = await chrome.storage.local.get(['ep_eminus_token']);
@@ -1923,10 +1921,13 @@ async function epnCollectAccountPayload(phone) {
     if (t && t.t) eminusToken = String(t.t);
     else if (typeof t === 'string' && t) eminusToken = t;
   } catch {}
-  if (!eminusToken) return { ok: false, error: 'sin sesión de Eminus (entra a eminus.uv.mx)', code: 'no_session' };
 
   // Lee settings FRESCOS desde storage (no usar estado en memoria)
   const settings = await epnReadSettings();
+  const eminususer = String(settings?.waha?.eminususer || '').trim();
+  const eminuspass = String(settings?.waha?.eminuspass || '').trim();
+  if (!eminususer && !eminuspass && !eminusToken) return { ok: false, error: 'ingresa tus credenciales de Eminus', code: 'no_session' };
+
   const schedule = settings?.waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
   const onNew = !!(settings?.waha?.onNew);
   const onDue = !!(settings?.waha?.onDue);
@@ -1945,7 +1946,7 @@ async function epnCollectAccountPayload(phone) {
     }
   } catch {}
 
-  return { ok: true, phone: cleanPhone, eminusToken, schedule, reminders, onNew, onDue };
+  return { ok: true, phone: cleanPhone, eminususer, eminuspass, eminusToken, schedule, reminders, onNew, onDue };
 }
 
 // Push de cuenta al relay: POST RELAY_URL_INTERNO + '/api/wa/account'
