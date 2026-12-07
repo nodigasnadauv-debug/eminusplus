@@ -23,9 +23,12 @@ const EM_PVBKDF2_ITER = 100
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"
 
-// Firebase (idem stn.os gateway.mjs líneas 24-27)
-const FIREBASE_KEY = "AIzaSyBTV6VbamFHdK-YSyl2PjjGH78cGztikok"
-const FIREBASE_PROJECT = "yezer-e9532"
+// Firebase del proyecto Eminus Plus (eminusplus): las credenciales viven en
+// Firestore `waConfig/eminusCreds`. La VM no tiene acceso admin; pedimos las
+// credenciales al cerebro (worker.js) con X-VM-Key, igual que hace el resto
+// del sistema. Proyecto anterior yezer-e9532 NO se usa.
+const RELAY_URL = (process.env.RELAY_URL || process.env.EP_RELAY_URL || "https://eminusplus.vercel.app").replace(/\/+$/, "")
+const VM_KEY = process.env.VM_CYCLE_SECRET || process.env.EP_VM_SECRET || process.env.WM_VM_SECRET || ""
 
 let UV_CA = null
 try {
@@ -193,15 +196,20 @@ function fsStringField(fields, key) {
 }
 
 async function emCredsFromDoc(docId) {
-  const u = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents/miuv/${encodeURIComponent(docId)}?key=${FIREBASE_KEY}`
-  const r = await fetch(u)
+  // Credenciales Eminus en Firestore `eminusplus` `waConfig/eminusCreds`,
+  // servidas por el cerebro (worker.js) con X-VM-Key. `docId` se conserva
+  // por compatibilidad CLI; el doc activo es waConfig/eminusCreds.
+  if (!VM_KEY) return null
+  const headers = { "X-VM-Key": VM_KEY, "Origin": "chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf" }
+  let r
+  try { r = await fetch(RELAY_URL + "/api/wa/eminus-creds", { headers }) } catch { return null }
   if (!r.ok) return null
   const j = await r.json().catch(() => null)
-  if (!j?.fields) return null
-  const emUser = String(fsStringField(j.fields, "eminususer") || "")
-  const emPass = String(fsStringField(j.fields, "eminuspass") || "")
+  if (!j?.ok) return null
+  const emUser = String(j.emUser || "").trim()
+  const emPass = String(j.emPass || "").trim()
   if (!emUser || !emPass) return null
-  return { docId, emUser: emUser.trim(), emPass: emPass.trim() }
+  return { docId: docId || "eminusplus", emUser, emPass }
 }
 
 // obtener credenciales: env → Firestore
@@ -213,11 +221,27 @@ async function getCredentials(docIdEnv) {
       emPass: process.env.EMINUS_PASSWORD.trim(),
     }
   }
-  // 2) Firestore
-  const docId = docIdEnv || process.env.EMINUS_MIUV_DOC || "user"
+  // 2) Firestore eminusplus `waConfig/eminusCreds` (vía cerebro con X-VM-Key)
+  const docId = docIdEnv || null
   const creds = await emCredsFromDoc(docId)
-  if (!creds) throw new Error("No hay credenciales Eminus (env EMINUS_USERNAME/EMINUS_PASSWORD ni Firestore miuv/" + docId + ")")
+  if (!creds) throw new Error("No hay credenciales Eminus (env EMINUS_USERNAME/EMINUS_PASSWORD ni Firestore eminusplus waConfig/eminusCreds)")
   return { emUser: creds.emUser, emPass: creds.emPass }
+}
+
+// renovación condicional: `eminusKvFresh` de stn.os con umbral
+// RENEW_BEFORE = 300 (renova 5 minutos antes de que venzan las 2 horas de sesión).
+const SESSION_TTL = 7200      // sesión Eminus ~2 h
+const RENEW_BEFORE = 300      // renovar 5 min antes de exp
+
+function jwtExp(token) {
+  try {
+    const payloadB = String(token).split(".")[1] || ""
+    let padded = payloadB.replace(/-/g, "+").replace(/_/g, "/")
+    while (padded.length % 4) padded += "="
+    const payload = JSON.parse(Buffer.from(padded, "base64").toString("utf8"))
+    const exp = Number(payload.exp || 0)
+    return Number.isFinite(exp) ? exp : 0
+  } catch { return 0 }
 }
 
 // escribir token en archivo con permisos 600 best-effort
@@ -231,9 +255,10 @@ function printHelp() {
   console.log(`Uso: node tools/eminus-auto-renew.mjs [opciones]
 Opciones:
   --file <path>       Escribe el token en el archivo (chmod 600 best-effort)
-  --docId <docId>     ID del documento Firestore miuv/<docId> (default: "user" o EMINUS_MIUV_DOC)
+  --docId <docId>     (compat) Id del doc; las credenciales viven en Firestore eminusplus waConfig/eminusCreds
   --check             No imprime el token; imprime metadata: OK token len=N exp=<epoch> user check
   --stdout-token      Imprime el token en stdout (explícito, para piping)
+  --if-needed         Renueva sólo si el JWT actual (en --file o EMINUS_TOKEN) vence en <300 s (5 min); si no, no-op
   --help              Muestra esta ayuda
 `)
 }
@@ -245,6 +270,7 @@ async function main() {
   let check = false
   let stdoutToken = false
   let help = false
+  let ifNeeded = false
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -252,6 +278,7 @@ async function main() {
     if (a === "--docId" && i + 1 < args.length) { docId = args[++i]; continue }
     if (a === "--check") { check = true; continue }
     if (a === "--stdout-token") { stdoutToken = true; continue }
+    if (a === "--if-needed") { ifNeeded = true; continue }
     if (a === "--help") { help = true; continue }
   }
 
@@ -261,6 +288,26 @@ async function main() {
   }
 
   try {
+    // renovación condicional (mismo criterio que `eminusKvFresh` con umbral
+    // RENEW_BEFORE=300s, no `RENEW_BEFORE=180` de stn.os): renueva sólo si el
+    // JWT actual le quedan menos de 5 min (o ya venció / no se puede leer).
+    if (ifNeeded) {
+      let current = ""
+      if (filePath) {
+        try { current = fs.readFileSync(filePath, "utf8").trim() } catch {}
+      } else if (process.env.EMINUS_TOKEN) {
+        current = String(process.env.EMINUS_TOKEN).trim()
+      }
+      const now = Math.floor(Date.now() / 1000)
+      const exp = jwtExp(current)
+      const remaining = exp ? exp - now : -1
+      if (exp && remaining > RENEW_BEFORE) {
+        console.log("OK sin renovación; remaining=" + remaining + "s exp=" + exp + " (renova con menos de " + RENEW_BEFORE + "s)")
+        process.exit(0)
+      }
+      console.log("renovar: remaining=" + remaining + "s exp=" + exp + " (umbral " + RENEW_BEFORE + "s)")
+    }
+
     const creds = await getCredentials(docId)
     const { jwt, exp } = await emLogin(creds.emUser, creds.emPass)
 

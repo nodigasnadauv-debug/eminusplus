@@ -737,7 +737,36 @@ export default {
       }
     }
     // WA Relay — Data ingest from VM (POST /api/wa/data)
-    if (url.pathname === "/api/wa/data" && req.method === "POST") {
+    // FEATURE E02 — Credenciales Eminus para renovación automática (VM, X-VM-Key):
+    // lee Firestore `waConfig/eminusCreds` { eminususer, eminuspass }.
+    // Nunca loguea; la VM usa user+password para renovar su JWT de Eminus
+    // contra https://eminus.uv.mx/eminusapi/api/auth (mismo patrón stn.os).
+    if (url.pathname === "/api/wa/eminus-creds" && req.method === "GET") {
+      try {
+        const vmKey = req.headers.get('X-VM-Key') || '';
+        const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
+        if (!VM_KEYS.length) {
+          return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!VM_KEYS.some(k => safeEqual(vmKey, k))) {
+          return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        if (!env.FIREBASE_SERVICE_ACCOUNT) {
+          return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
+        const emUser = String(doc?.eminususer || '').trim();
+        const emPass = String(doc?.eminuspass || '').trim();
+        if (!emUser || !emPass) {
+          return new Response(JSON.stringify({ ok: false, error: 'credenciales no configuradas en waConfig/eminusCreds' }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true, emUser, emPass }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: 'error interno' }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
+
+if (url.pathname === "/api/wa/data" && req.method === "POST") {
       try {
         const vmKey = req.headers.get('X-VM-Key') || '';
         const VM_KEYS = [env.WM_VM_SECRET, env.EP_VM_SECRET].filter(Boolean);
