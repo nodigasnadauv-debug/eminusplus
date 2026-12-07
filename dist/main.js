@@ -12269,6 +12269,11 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-save--danger{background:#b91c1c;border-color:#b91c1c;color:#fff;-webkit-text-fill-color:#fff;box-shadow:0 8px 18px rgba(185,28,28,.22);}
 .ep-wa-save--danger:hover{filter:brightness(1.08);box-shadow:0 10px 24px rgba(185,28,28,.30);}
 .ep-wa-save--danger:focus-visible{outline:3px solid rgba(185,28,28,.35);outline-offset:2px;}
+.ep-wa-credentials__danger{margin-top:2px;padding-top:10px;border-top:1px solid var(--ep-wa-border);}
+.ep-wa-delete-data{width:100%;min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ep-wa-error,#b91c1c);font:inherit;font-size:11px;font-weight:650;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out;}
+.ep-wa-delete-data:hover{border-color:var(--ep-wa-error,#b91c1c);background:rgba(185,28,28,.08);}
+.ep-wa-delete-data:focus-visible{outline:2px solid var(--ep-wa-error,#b91c1c);outline-offset:2px;}
+.ep-wa-delete-confirm{display:flex;flex-direction:column;gap:8px;}
 .ep-wa-linked-phone__edit{flex:0 0 auto;min-height:32px;padding:5px 10px;border:1px solid var(--ep-wa-border);border-radius:8px;background:var(--ep-wa-surface-2);color:var(--ep-wa-text);font:inherit;font-size:11px;font-weight:650;cursor:pointer;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out;}
 .ep-wa-linked-phone__edit:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);}
 .ep-wa-linked-phone__edit:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
@@ -12294,7 +12299,7 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-credentials__cancel:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
 @media (max-width:420px){.ep-wa-linked-phone__value-row{flex-wrap:wrap;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}.ep-wa-linked-phone__actions{flex-wrap:wrap;}.ep-wa-linked-phone__remove{flex:1;}}
 @media (prefers-color-scheme:dark){.ep-wa-credentials{--ep-wa-surface:#0b1220;--ep-wa-surface-2:#111c2e;}}
-@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone,.ep-wa-linked-phone__edit{transition:none!important;}}
+@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone,.ep-wa-linked-phone__edit,.ep-wa-delete-data{transition:none!important;}}
 `;
 
 // Helper: restaura valores sin renderizar password en atributo `value`.
@@ -12363,6 +12368,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const credentialsView = !credentialsEditing && hasSavedCredentials;
   const phoneEditing = window.__epnPhoneEditing === true;
   const phoneRemoving = window.__epnPhoneRemoving === true;
+  const dataDeleting = window.__epnDataDeleting === true;
   const phoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
   const _acctForPhone = accountResp || window.__epnLastAccountResp || {};
   const linkedVerified = !!_acctForPhone.linked;
@@ -12409,7 +12415,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           ${phoneDisplay ? `<button type="button" id="ep-wa-remove-phone" class="ep-wa-linked-phone__remove" aria-label="Quitar número de WhatsApp">Quitar</button>` : ''}
         </div>`}
     </div>`;
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing), String(phoneRemoving), String(linkedVerified)].join('|');
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing), String(phoneRemoving), String(linkedVerified), String(dataDeleting)].join('|');
   const _paintedStep = [...card.querySelectorAll('.ep-wa-step')].pop();
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12544,6 +12550,17 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
             ${credentialsView ? '' : (hasSavedCredentials ? `<button type="button" id="ep-wa-cancel-edit-eminus" class="ep-wa-save ep-wa-credentials__cancel">Cancelar</button>` : '')}
           </div>
           <div id="ep-wa-save-status" class="ep-wa-save-status" role="status" aria-live="polite"></div>
+          <div class="ep-wa-credentials__danger">
+            ${dataDeleting ? `
+              <div id="ep-wa-delete-confirm" class="ep-wa-delete-confirm">
+                <div class="ep-wa-phone-remove__question">Se eliminarán tu número, credenciales, sesión y recordatorios de Eminus Plus. No afecta tu cuenta de Eminus.</div>
+                <div class="ep-wa-phone-edit__actions">
+                  <button type="button" id="ep-wa-confirm-delete-data" class="ep-wa-save ep-wa-save--danger">Sí, eliminar todo</button>
+                  <button type="button" id="ep-wa-cancel-delete-data" class="ep-wa-save ep-wa-credentials__cancel">Cancelar</button>
+                </div>
+              </div>` : `
+              <button type="button" id="ep-wa-delete-data" class="ep-wa-delete-data">Eliminar mis datos</button>`}
+          </div>
         `}
       </div>`;
     html = `
@@ -12672,19 +12689,24 @@ function __epnPaint() {
 
   // Consultar estado de cuenta y pintar el paso correspondiente
   const accountStatusEl = ntfSec.querySelector('#ep-wa-account-status');
+  // Mientras el usuario edita (credenciales, número o borrado), el tick periódico
+  // NO debe regresar al paso 'activo' y borrar visualmente el formulario abierto.
+  const __epnManageOpen = () => !!(window.__epnCredentialsEditing || window.__epnPhoneEditing || window.__epnPhoneRemoving || window.__epnDataDeleting);
+  const __epnResolveStep = (resp) => {
+    let step = __epnGetStep(c2, resp);
+    if (__epnManageOpen()) return 'modos';
+    if (window.__epnCodeStep && step !== 'start') return 'code';
+    return step;
+  };
   try {
     chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
       void chrome.runtime.lastError;
       window.__epnLastAccountResp = resp;
-      let step = __epnGetStep(c2, resp);
-      // Re-verificación de número en curso: el token viejo aún existe, pero el
-      // código OTP ya se envió al número nuevo; hay que mostrar el paso 'code'.
-      if (window.__epnCodeStep && step !== 'start') step = 'code';
-      __epnPaintStep(ntfSec, step, c2, resp);
+      __epnPaintStep(ntfSec, __epnResolveStep(resp), c2, resp);
     });
   } catch {
     // Si falla la consulta, asumir no registrado
-    __epnPaintStep(ntfSec, __epnGetStep(c2, null), c2, null);
+    __epnPaintStep(ntfSec, __epnResolveStep(null), c2, null);
   }
 
   const st = ntfSec.querySelector('#ep-notif-status');
@@ -13131,10 +13153,62 @@ function renderEpConfigSections(w){
         e.preventDefault();
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
         window.__epnCredentialsEditing = false;
+        window.__epnDataDeleting = false;
         epWaSetSaveFeedback('', '');
         __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(() => document.querySelector('#ep-wa-edit-eminus')?.focus(), reduceMotion ? 0 : 150);
+        return;
+      }
+
+      const deleteDataBtn = t.closest('#ep-wa-delete-data');
+      if (deleteDataBtn) {
+        e.preventDefault();
+        window.__epnDataDeleting = true;
+        const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        setTimeout(() => document.querySelector('#ep-wa-confirm-delete-data')?.focus(), window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160);
+        return;
+      }
+
+      const cancelDeleteBtn = t.closest('#ep-wa-cancel-delete-data');
+      if (cancelDeleteBtn) {
+        e.preventDefault();
+        window.__epnDataDeleting = false;
+        const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        return;
+      }
+
+      const confirmDeleteBtn = t.closest('#ep-wa-confirm-delete-data');
+      if (confirmDeleteBtn) {
+        e.preventDefault();
+        confirmDeleteBtn.disabled = true; confirmDeleteBtn.textContent = 'Eliminando...';
+        chrome.runtime.sendMessage({ action: 'epWaDeleteData' }, (resp) => {
+          void chrome.runtime.lastError;
+          if (resp && resp.ok) {
+            const c = loadEpConfig();
+            if (c.waha) {
+              c.waha.phone = ''; c.waha.session = ''; c.waha.enabled = false;
+              c.waha.eminususer = ''; c.waha.eminuspass = ''; c.waha.eminusToken = '';
+              c.waha.reminders = []; c.waha.onNew = false; c.waha.onDue = false;
+            }
+            saveEpConfig(c);
+            window.__epnDataDeleting = false;
+            window.__epnCredentialsEditing = false;
+            window.__epnPhoneEditing = false;
+            window.__epnPhoneRemoving = false;
+            window.__epnCodeStep = false;
+            window.__epnPendingPhone = '';
+            window.__epnCredentialsJustSaved = false;
+            __epnPaint();
+            epWaSetSaveFeedback('Datos eliminados', 'ok');
+          } else {
+            confirmDeleteBtn.disabled = false; confirmDeleteBtn.textContent = 'Sí, eliminar todo';
+            epWaSetSaveFeedback(resp?.error || 'No se pudieron eliminar los datos', 'error');
+          }
+          try{ navigator.vibrate?.(10); }catch{}
+        });
         return;
       }
 

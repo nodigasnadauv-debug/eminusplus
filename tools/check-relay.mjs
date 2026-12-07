@@ -406,6 +406,16 @@ if (bg.includes("message.action === 'epWaUnlinkPhone'") && bg.includes('await ep
 else gap('Quitar número NO desregistra cuenta/limpia token');
 if (bg.includes('linked: hasRelayToken')) pass('Estado de cuenta expone linked (badge Verificado)');
 else gap('Estado de cuenta NO expone linked');
+for (const s of ['ep-wa-delete-data', 'ep-wa-confirm-delete-data', 'ep-wa-cancel-delete-data', 'epWaDeleteData', '__epnManageOpen']) {
+  if (main.includes(s)) pass(`Eliminar datos / edición persistente incluye: "${s}"`);
+  else gap(`Eliminar datos / edición persistente NO incluye: "${s}"`);
+}
+if (bg.includes("message.action === 'epWaDeleteData'") && bg.includes("'/api/wa/delete-data'")) pass('Eliminar datos llama al relay y limpia local');
+else gap('Eliminar datos NO llama al relay/limpia local');
+for (const s of ['/api/wa/delete-data', 'fsDeleteByPrefix', 'waOtp/', 'waRemFired']) {
+  if (worker.includes(s)) pass(`Borrado real de datos en worker.js incluye: "${s}"`);
+  else gap(`Borrado real de datos en worker.js NO incluye: "${s}"`);
+}
 if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
 else gap('Verificación OTP NO usa el número al que se envió el código');
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {

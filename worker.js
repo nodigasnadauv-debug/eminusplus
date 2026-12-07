@@ -168,6 +168,29 @@ async function fsListDocs(env, collection) {
   }
 }
 
+// Borra por prefijo de ID dentro de una colección (p. ej. waRemFired/<phone>_...).
+// Lista paginada, filtra por nombre de documento y acota el escaneo.
+async function fsDeleteByPrefix(env, collection, prefix) {
+  const base = fbBase(env); if (!base) return { ok: false, deleted: 0 };
+  const token = await getFbAccessToken(env); if (!token) return { ok: false, deleted: 0 };
+  let pageToken = '', deleted = 0, scanned = 0;
+  do {
+    const url = new URL(`${base}/${collection}`);
+    url.searchParams.set('pageSize', '300');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const resp = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+    if (!resp.ok) return { ok: false, deleted };
+    const data = await resp.json().catch(() => ({}));
+    for (const d of data.documents || []) {
+      scanned++;
+      const id = String(d.name || '').split('/').pop();
+      if (id.startsWith(prefix) && await fsDelDoc(env, `${collection}/${id}`)) deleted++;
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken && scanned < 5000);
+  return { ok: true, deleted };
+}
+
 // FIX SISTÉMICO: hash rápido para cache key (evita colisión prefijo 200)
 function hashKey(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return String(h) + '_' + s.length + '_' + s.slice(0,30); }
 function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys().next().value; map.delete(first); } map.set(key,val); }
@@ -454,6 +477,32 @@ export default {
     // WA Relay — Healthcheck
     if (url.pathname === "/api/wa/status" && req.method === "GET") {
       return new Response(JSON.stringify({ ok: true, service: 'eminus-wa-relay' }), { headers: { ...cors, "Content-Type": "application/json" } });
+    }
+    // WA Relay — Delete all stored data for the authenticated phone.
+    // Borra número, credenciales, sesión, datos de Eminus y recordatorios del usuario.
+    if (url.pathname === "/api/wa/delete-data" && req.method === "POST") {
+      try {
+        const token = req.headers.get('X-EP-Token') || '';
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const payload = token ? await verifyToken(secret, token) : null;
+        if (!payload || !payload.phone) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const phone = payload.phone;
+        let docs = 0;
+        for (const p of [`waAccts/${phone}`, `waSessions/${phone}`, `waRaw/${phone}`, `waSeen/${phone}`, `waOtp/${phone}`]) {
+          if (await fsDelDoc(env, p)) docs++;
+        }
+        let rems = 0;
+        const remDocs = await fsQuery(env, 'waRems', 'phone', '==', phone);
+        for (const r of remDocs) {
+          if (r?.id && await fsDelDoc(env, `waRems/${phone}_${r.id}`)) rems++;
+        }
+        const fired = await fsDeleteByPrefix(env, 'waRemFired', phone + '_');
+        return new Response(JSON.stringify({ ok: true, deleted: { docs, rems, fired: fired.deleted } }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
     }
     // WA Relay — Account: guarda cuenta con schedule, reminders y dos interruptores onNew/onDue
     if (url.pathname === "/api/wa/account" && req.method === "POST") {

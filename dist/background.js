@@ -1672,6 +1672,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
+  // Eliminar TODOS los datos del usuario: borra en el relay (número, credenciales,
+  // sesión, datos de Eminus, recordatorios) y limpia el estado local.
+  if (message.action === 'epWaDeleteData') {
+    (async () => {
+      try {
+        const tok = await epnWahaTokenGet();
+        if (!tok || !tok.token) {
+          try { await chrome.storage.local.remove(['ep_waha_account_v1', 'ep_waha_last_v1', 'ep_eminus_token']); } catch {}
+          return sendResponse({ ok: true, alreadyUnlinked: true });
+        }
+        const res = await epnRelayPost('/api/wa/delete-data', {}, tok.token);
+        if (!res.ok) return sendResponse({ ok: false, error: res.json?.error || res.error || 'No se pudieron eliminar los datos' });
+        await epnWahaTokenClear();
+        try { await chrome.storage.local.remove(['ep_waha_account_v1', 'ep_waha_last_v1', 'ep_eminus_token']); } catch {}
+        sendResponse({ ok: true, deleted: res.json?.deleted || null });
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
   // Estado de registro de cuenta (S05/U03) — devuelve step enum para UI
   if (message.action === 'epWaAccountStatus') {
     (async () => {
