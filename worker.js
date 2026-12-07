@@ -290,13 +290,15 @@ function waVenceParts(vence) {
 
 function buildWaText(kind, items) {
   const clean = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
+  const tituloOf = (it) => clean(it.titulo) || 'Actividad';
+  const cursoOf = (it) => clean(it.curso) || 'General';
   const list = Array.isArray(items) ? items : [];
 
   if (kind === 'digest') {
     let msg = `🗂️ *Eminus Plus · Resumen*\n_${list.length} pendientes_\n${WA_DIVIDER_TOP}\n\n`;
     list.forEach((it, i) => {
       const v = waVenceParts(clean(it.vence));
-      msg += `> 📌 *${i + 1}. ${clean(it.titulo)}*\n> 💻 _${clean(it.curso)}_\n> 📅 *${v.fecha}${v.hora ? ` · ${v.hora} h` : ''}*\n\n`;
+      msg += `> 📌 *${i + 1}. ${tituloOf(it)}*\n> 💻 _${cursoOf(it)}_\n> 📅 *${v.fecha}${v.hora ? ` · ${v.hora} h` : ''}*\n\n`;
     });
     msg += `${WA_DIVIDER_BOTTOM}\n${WA_FOOTER}`;
     return msg;
@@ -311,10 +313,10 @@ function buildWaText(kind, items) {
     const when = v.hora ? `*${v.fecha}* · \`${v.hora} h\`` : `*${v.fecha}*`;
     return [
       '> 📌 *ACTIVIDAD*',
-      `> *${clean(it.titulo)}*`,
+      `> *${tituloOf(it)}*`,
       '',
       '> 💻 *MATERIA*',
-      `> _${clean(it.curso)}_`,
+      `> _${cursoOf(it)}_`,
       '',
       isDue ? '> 🔥 *VENCE*' : '> 📅 *FECHA DE ENTREGA*',
       `> ${when}`,
@@ -786,7 +788,7 @@ export default {
             const alreadyFired = await fsGetDoc(env, firedKey);
             if (alreadyFired) continue;
             await fsSetDoc(env, firedKey, { firedAt: now });
-            queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }]), items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: 'recordatorio' }] });
+            queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }]), items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }] });
           }
           if (onNew && newActivities.length) {
             const items = newActivities.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
