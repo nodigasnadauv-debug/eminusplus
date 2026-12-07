@@ -416,6 +416,10 @@ for (const s of ['/api/wa/delete-data', 'fsDeleteByPrefix', 'waOtp/', 'waRemFire
   if (worker.includes(s)) pass(`Borrado real de datos en worker.js incluye: "${s}"`);
   else gap(`Borrado real de datos en worker.js NO incluye: "${s}"`);
 }
+if (bg.includes("if (!phoneValid) step = 'modos';")) pass('Sin número se muestra la vista completa (privacidad + credenciales), no la pantalla inicial');
+else gap('Sin número NO se muestra la vista completa');
+if (!main.includes('Tu número de WhatsApp') && !/step === 'start'/.test(main)) pass('Pantalla inicial de teléfono eliminada (mismo diseño siempre)');
+else gap('Pantalla inicial de teléfono sigue presente');
 if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
 else gap('Verificación OTP NO usa el número al que se envió el código');
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {

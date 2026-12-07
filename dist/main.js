@@ -12159,7 +12159,7 @@ if(!window.__epWaDelegationBound){
   // G01: delegación de input/change/blur para inputs que se repintan (teléfono y OTP)
   document.addEventListener('input', (e) => {
     const t = e.target;
-    // Teléfono en step 'start'
+    // Teléfono en la fila del número (inline)
     if (t.matches('[data-waha-field="phone"]')) {
       const clean = t.value.replace(/\D/g, '').slice(0, 10);
       if (clean !== t.value) t.value = clean;
@@ -12333,7 +12333,7 @@ function __epnGetStep(cfg, accountResp) {
   const w = cfg.waha || {};
   const hasPhone = !!(w.phone && String(w.phone).replace(/\D/g, '').length === 10);
   const hasToken = !!w.session; // proxy local: si hay session en cfg, asumimos token
-  if (!hasPhone) return 'start';
+  if (!hasPhone) return 'modos'; // mismo diseño siempre: privacidad + credenciales + número
   if (!hasToken) return 'code';
   return 'modos';
 }
@@ -12483,17 +12483,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const ghostBtnStyle = `width:100%; padding:10px 16px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; background:transparent; color:${isDark ? '#e2e8f0' : '#0f172a'}; font-size:12px; font-weight:500; cursor:pointer; transition:background 120ms ease, border-color 120ms ease;`;
 
   let html = '';
-  if (step === 'start') {
-    html = `
-      <div style="display:flex; flex-direction:column; gap:14px;">
-        <div style="display:flex; flex-direction:column; gap:6px;">
-          <div style="font-size:13px; font-weight:600; color:#0f172a;">Tu número de WhatsApp</div>
-          <div style="font-size:12px; color:${muted};">Solo 10 dígitos, sin lada ni espacios.</div>
-        </div>
-        <input type="tel" class="ep-config-input" data-waha-field="phone" value="${phone}" placeholder="5512345678" spellcheck="false" maxlength="10" inputmode="numeric" style="width:100%; padding:12px 14px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; font-size:14px; font-family:monospace; letter-spacing:2px; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none; transition:border-color 120ms ease, box-shadow 120ms ease;">
-        <button class="ep-config-btn" id="ep-wa-enroll" style="${primaryBtnStyle}">Enviarme el código</button>
-      </div>`;
-  } else if (step === 'code') {
+  if (step === 'code') {
     html = `
       <div style="display:flex; flex-direction:column; gap:14px; text-align:center;">
         <div style="font-size:13px; font-weight:600; color:#0f172a;">Te enviamos un código de 6 dígitos por WhatsApp</div>
@@ -12695,7 +12685,8 @@ function __epnPaint() {
   const __epnResolveStep = (resp) => {
     let step = __epnGetStep(c2, resp);
     if (__epnManageOpen()) return 'modos';
-    if (window.__epnCodeStep && step !== 'start') return 'code';
+    const hasPhone = String(c2.waha?.phone || '').replace(/\D/g, '').length >= 10;
+    if (window.__epnCodeStep && hasPhone) return 'code';
     return step;
   };
   try {
@@ -13765,7 +13756,7 @@ function renderEpConfigSections(w){
         <div class="ep-cfg-row">
           <div>
             <div style="font-size:13px; font-weight:600; color:inherit;" class="ep-cfg-title-dark">Notificar tarea nueva</div>
-            <div class="ep-cfg-desc">Te avisa cuando aparezca una actividad que aún no hayas visto en pantalla. Lo que ya viste en el widget no se repite.</div>
+            <div class="ep-cfg-desc">Te avisa con una notificación del navegador cuando aparezca una actividad que aún no hayas visto en pantalla. Lo que ya viste en el widget no se repite.</div>
           </div>
           <button class="ep-toggle ${cfg.notifNew?'on':''}" data-ntf-toggle="notifNew" aria-label="Notificar nuevas tareas"></button>
         </div>
