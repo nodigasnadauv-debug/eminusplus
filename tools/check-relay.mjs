@@ -420,6 +420,10 @@ if (bg.includes("if (!phoneValid) step = 'modos';")) pass('Sin número se muestr
 else gap('Sin número NO se muestra la vista completa');
 if (!main.includes('Tu número de WhatsApp') && !/step === 'start'/.test(main)) pass('Pantalla inicial de teléfono eliminada (mismo diseño siempre)');
 else gap('Pantalla inicial de teléfono sigue presente');
+for (const s of ['ep-wa-credentials__badge', '✓ Guardadas', 'Aún sin guardar']) {
+  if (main.includes(s)) pass(`Estado visible de credenciales incluye: "${s}"`);
+  else gap(`Estado visible de credenciales NO incluye: "${s}"`);
+}
 if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
 else gap('Verificación OTP NO usa el número al que se envió el código');
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {

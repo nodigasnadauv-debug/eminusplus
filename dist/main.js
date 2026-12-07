@@ -12253,10 +12253,11 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-linked-phone__label{color:var(--ep-wa-muted);font-size:11px;font-weight:600;line-height:1.3;}
 .ep-wa-linked-phone__value-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
 .ep-wa-linked-phone__value{color:var(--ep-wa-text);font-size:15px;font-weight:700;line-height:1.25;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap;}
-.ep-wa-linked-phone__badge{font-size:10px;font-weight:650;line-height:1;color:#475569;white-space:nowrap;}
-.ep-wa-linked-phone__badge.is-verified{color:#065f46;}
-.ep-dark .ep-wa-linked-phone__badge{color:#94a3b8;}
-.ep-dark .ep-wa-linked-phone__badge.is-verified{color:#6ee7b7;}
+.ep-wa-linked-phone__badge,.ep-wa-credentials__badge{font-size:10px;font-weight:650;line-height:1;color:#475569;white-space:nowrap;}
+.ep-wa-linked-phone__badge.is-verified,.ep-wa-credentials__badge.is-verified{color:#065f46;}
+.ep-dark .ep-wa-linked-phone__badge,.ep-dark .ep-wa-credentials__badge{color:#94a3b8;}
+.ep-dark .ep-wa-linked-phone__badge.is-verified,.ep-dark .ep-wa-credentials__badge.is-verified{color:#6ee7b7;}
+.ep-wa-credentials__badge{margin-left:auto;}
 .ep-wa-linked-phone__actions{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--ep-wa-border);}
 .ep-wa-linked-phone__edit{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 12px;border:1px solid var(--ep-wa-border);border-radius:10px;background:var(--ep-wa-surface-2);color:var(--ep-wa-text);font:inherit;font-size:12px;font-weight:650;cursor:pointer;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out,transform 120ms ease-out;}
 .ep-wa-linked-phone__edit:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);}
@@ -12415,7 +12416,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           ${phoneDisplay ? `<button type="button" id="ep-wa-remove-phone" class="ep-wa-linked-phone__remove" aria-label="Quitar número de WhatsApp">Quitar</button>` : ''}
         </div>`}
     </div>`;
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing), String(phoneRemoving), String(linkedVerified), String(dataDeleting)].join('|');
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing), String(phoneRemoving), String(linkedVerified), String(dataDeleting), String(hasSavedCredentials)].join('|');
   const _paintedStep = [...card.querySelectorAll('.ep-wa-step')].pop();
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12500,22 +12501,23 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent); --ep-wa-error:${isDark ? '#fca5a5' : '#b91c1c'};">
         <div class="ep-wa-credentials__head">
           <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
-          <span class="ep-wa-credentials__secure">${credentialsView ? 'Guardadas' : 'Protegidas'}</span>
+          <span class="ep-wa-credentials__secure">${credentialsView ? 'Guardadas' : (hasSavedCredentials ? 'Editando' : 'Sin guardar')}</span>
         </div>
         ${linkedPhoneHtml}
-        ${credentialsView ? `
-          <div class="ep-wa-credentials__identity" aria-label="Credenciales guardadas; contraseña protegida">
-            <span class="ep-wa-credentials__icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
-                <path d="m9 12 2 2 4-4"></path>
-              </svg>
-            </span>
-            <div class="ep-wa-credentials__meta">
-              <span>Usuario y contraseña</span>
-              <strong>Credenciales protegidas</strong>
-            </div>
+        <div class="ep-wa-credentials__identity" aria-label="Estado de las credenciales de Eminus">
+          <span class="ep-wa-credentials__icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </span>
+          <div class="ep-wa-credentials__meta">
+            <span>Usuario y contraseña</span>
+            <strong>${credentialsView ? 'Credenciales protegidas' : (hasSavedCredentials ? 'Editando credenciales' : 'Aún sin guardar')}</strong>
           </div>
+          <span class="ep-wa-credentials__badge${credentialsView ? ' is-verified' : ''}" role="status">${credentialsView ? '✓ Guardadas' : (hasSavedCredentials ? 'Editando' : 'Agregar')}</span>
+        </div>
+        ${credentialsView ? `
           <button type="button" id="ep-wa-edit-eminus" class="ep-wa-save ep-wa-credentials__edit" aria-label="Editar credenciales de Eminus" aria-controls="ep-wa-credentials-fields" aria-expanded="false">
             <span aria-hidden="true">✎</span> Editar credenciales
           </button>
@@ -12569,7 +12571,6 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           <div class="ep-wa-privacy__trust" style="display:flex; flex-wrap:wrap; gap:6px;">
             <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin venta de datos</span>
             <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin gestiones por ti</span>
-            <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Control total</span>
           </div>
           <details style="font-size:11px; color:${isDark ? '#cbd5e1' : '#475569'}; line-height:1.45;">
             <summary style="cursor:pointer; list-style-position:inside;">Ver condiciones y control</summary>
