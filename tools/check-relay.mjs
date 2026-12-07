@@ -428,6 +428,10 @@ if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendin
 else gap('Verificación OTP NO usa el número al que se envió el código');
 if (main.includes('_phoneDigitsForCode') && main.includes("__epnPaintStep(ntfSec, 'code'")) pass('Paso de código OTP forzado en el paint y pintado directo tras enviar');
 else gap('Paso de código OTP NO se fuerza/pinta directo');
+for (const s of ['EP_OTP_COOLDOWN_MS', 'data-ep-otp-cooldown', 'ep-wa-resend-code', 'epWaApplyOtpCooldown', 'ep-wa-otp']) {
+  if (main.includes(s)) pass(`Cooldown de reenvío OTP incluye: "${s}"`);
+  else gap(`Cooldown de reenvío OTP NO incluye: "${s}"`);
+}
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {
   if (worker.includes(s)) pass(`OTP seguro en worker.js incluye: "${s}"`);
   else gap(`OTP seguro en worker.js NO incluye: "${s}"`);

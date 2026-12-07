@@ -12338,6 +12338,28 @@ function __epnGetStep(cfg, accountResp) {
   return 'modos';
 }
 
+// Cooldown de reenvío OTP: 60 s entre envíos, con cuenta regresiva visible.
+// Se guarda en window para sobrevivir a repintados y recargas del widget.
+const EP_OTP_COOLDOWN_MS = 60000;
+function epWaOtpCooldownLeft() {
+  return Math.max(0, Math.ceil(((window.__epnOtpCooldownUntil || 0) - Date.now()) / 1000));
+}
+function epWaOtpCooldownLabel(base) {
+  const left = epWaOtpCooldownLeft();
+  return left > 0 ? `Reenviar en 0:${String(left).padStart(2, '0')}` : base;
+}
+function epWaApplyOtpCooldown() {
+  document.querySelectorAll('[data-ep-otp-cooldown]').forEach((b) => {
+    const base = b.dataset.epOtpBase || 'Enviar código';
+    const left = epWaOtpCooldownLeft();
+    if (left > 0) { b.disabled = true; b.textContent = `Reenviar en 0:${String(left).padStart(2, '0')}`; }
+    else { b.disabled = false; b.textContent = base; }
+  });
+}
+if (!window.__epnOtpTicker) {
+  window.__epnOtpTicker = setInterval(epWaApplyOtpCooldown, 500);
+}
+
 // Pinta un paso dentro de la tarjeta con cross-fade — preserva scroll
 function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const card = ntfSec?.querySelector('#ep-wa-step-card');
@@ -12422,7 +12444,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           <div class="ep-wa-phone-edit__hint">Te enviaremos un código por WhatsApp para confirmar el número.</div>
           <input id="ep-wa-phone-inline" type="tel" class="ep-wa-input" data-waha-field="phone" value="${epWaHtmlEsc(phoneDigits)}" placeholder="5512345678" maxlength="10" inputmode="numeric" spellcheck="false" autocomplete="tel-national" aria-label="Número de WhatsApp de 10 dígitos">
           <div class="ep-wa-phone-edit__actions">
-            <button type="button" id="ep-wa-enroll" class="ep-wa-save">Enviar código</button>
+            <button type="button" id="ep-wa-enroll" class="ep-wa-save" data-ep-otp-cooldown="1" data-ep-otp-base="Enviar código" ${epWaOtpCooldownLeft() > 0 ? 'disabled' : ''}>${epWaOtpCooldownLabel('Enviar código')}</button>
             <button type="button" id="ep-wa-cancel-phone" class="ep-wa-save ep-wa-credentials__cancel">Cancelar</button>
           </div>
         </div>` : `
@@ -12509,6 +12531,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         <div style="font-size:12px; color:${muted};">Al número <strong>${phoneDisplay}</strong></div>
         <input type="text" class="ep-config-input" id="ep-wa-otp" placeholder="••••••" maxlength="6" inputmode="numeric" style="width:100%; padding:14px; border:1px solid ${isDark ? '#334155' : '#e2e8f0'}; border-radius:10px; font-size:20px; font-family:monospace; letter-spacing:8px; text-align:center; background:${isDark ? '#0f172a' : '#fff'}; color:${isDark ? '#e2e8f0' : '#0f172a'}; outline:none; transition:border-color 120ms ease, box-shadow 120ms ease;">
         <button class="ep-config-btn" id="ep-wa-verify" style="${primaryBtnStyle}">Verificar</button>
+        <button class="ep-config-btn" id="ep-wa-resend-code" data-ep-otp-cooldown="1" data-ep-otp-base="Reenviar código" ${epWaOtpCooldownLeft() > 0 ? 'disabled' : ''} style="${ghostBtnStyle}">${epWaOtpCooldownLabel('Reenviar código')}</button>
         <button class="ep-config-btn" id="ep-wa-back-phone" style="${ghostBtnStyle}">Cambiar número</button>
       </div>`;
   } else if (step === 'modos') {
@@ -12818,16 +12841,27 @@ function __epWaHandleClick(btn, id) {
       });
       break;
     }
-    case 'ep-wa-enroll': {
+    case 'ep-wa-enroll':
+    case 'ep-wa-resend-code': {
+      if (epWaOtpCooldownLeft() > 0) {
+        setStatus(`Espera ${epWaOtpCooldownLeft()} s para enviar otro código`, 'neutral');
+        try{ navigator.vibrate?.(6); }catch{}
+        return;
+      }
       const phoneInp = document.querySelector('[data-waha-field="phone"]');
-      const p = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
+      const baseLabel = id === 'ep-wa-resend-code' ? 'Reenviar código' : 'Enviar código';
+      const p = phoneInp
+        ? phoneInp.value.replace(/\D/g, '')
+        : String(window.__epnPendingPhone || loadEpConfig().waha?.phone || '').replace(/\D/g, '');
       if (!p || p.length !== 10) { setStatus('Ingresa un teléfono de 10 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
       btn.disabled = true; btn.textContent = 'Enviando...';
       chrome.runtime.sendMessage({ action: 'epWaEnroll', phone: p }, (resp) => {
         void chrome.runtime.lastError;
-        btn.disabled = false; btn.textContent = 'Enviarme el código';
+        const left = epWaOtpCooldownLeft();
+        btn.disabled = left > 0;
+        btn.textContent = left > 0 ? `Reenviar en 0:${String(left).padStart(2, '0')}` : baseLabel;
         if (resp && resp.ok) {
-          setStatus('Te enviamos un código por WhatsApp', 'ok');
+          setStatus(id === 'ep-wa-resend-code' ? 'Código reenviado por WhatsApp' : 'Te enviamos un código por WhatsApp', 'ok');
           // Fija el número al que se envió el OTP: la verificación debe usar ESTE,
           // no un valor viejo de cfg (el input prellenado no dispara el debounce).
           const c = loadEpConfig();
@@ -12837,6 +12871,8 @@ function __epWaHandleClick(btn, id) {
           // 'modos'; forzamos el paso de código para completar la re-verificación.
           window.__epnPhoneEditing = false;
           window.__epnCodeStep = true;
+          window.__epnOtpCooldownUntil = Date.now() + EP_OTP_COOLDOWN_MS;
+          epWaApplyOtpCooldown();
           // Pinta el paso de código YA, sin depender del repintado asíncrono.
           const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
           __epnPaintStep(ntfSec, 'code', c, window.__epnLastAccountResp || { ok: true, step: 'code', phone: p, __synthetic: true });

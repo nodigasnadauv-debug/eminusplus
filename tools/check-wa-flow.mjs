@@ -85,7 +85,7 @@ if (!main) { console.log('[FAIL] dist/main.js no encontrado'); process.exit(1); 
 if (!bg) { console.log('[FAIL] dist/background.js no encontrado'); process.exit(1); }
 
 console.log('=== dist/main.js: textos obligatorios ===');
-checkPresent('"Enviarme el código"', main, 'Enviarme el código');
+checkPresent('"Enviar código"', main, 'Enviar código');
 checkPresent('"Verificar"', main, 'Verificar');
 checkPresent('"Activar avisos"', main, 'Activar avisos');
 checkPresent('"Desactivar"', main, 'Desactivar');
