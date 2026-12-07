@@ -245,11 +245,11 @@ function checkRateLimit(map, key, max, windowMs) {
   rec.count++; map.set(key, rec);
   return { allowed: true, rec };
 }
-// Aviso tranquilo + transparencia. No promete ausencia de responsabilidad legal;
+// Información y privacidad + transparencia. No promete ausencia de responsabilidad legal;
 // informa qué hace, qué NO hace, verificación + control. 
 const WA_DISCLOSURE = [
   '',
-  '*Aviso tranquilo*',
+  '*Información y privacidad*',
   'Eminus Plus solo informa. No modifica ni entrega tareas por ti. No vendemos tus datos; los usamos para enviarte avisos. Confirma la fecha original en Eminus o con tu recordatorio. Apaga o borra avisos en la extensión.'
 ].join('\n');
 

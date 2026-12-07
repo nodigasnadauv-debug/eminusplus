@@ -12289,7 +12289,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   // __ep_restoreActive -> renderEpConfigSections -> __epnPaint volvia a pintar
   // aunque nada hubiera cambiado (ese era el "regreso al inicio" en Configuracion >
   // Avisos). La firma cubre paso + telefono + modos: los cambios reales si repintan.
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(!!w.eminususer), String(!!w.eminuspass)].join('|');
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue)].join('|');
   const _paintedStep = card.querySelector('.ep-wa-step');
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12372,28 +12372,36 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <div style="font-size:13px; font-weight:600; color:#0f172a; text-align:center;">¿Qué quieres recibir?</div>
-        <div role="note" style="display:flex; flex-direction:column; gap:4px; padding:10px 12px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.08)' : 'rgba(100,116,139,0.06)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
-          <div style="font-size:11px; font-weight:600;">Aviso tranquilo</div>
-          <div style="font-size:11px; color:${muted}; line-height:1.45;">
-            Eminus Plus solo informa. No modifica ni entrega tareas por ti; no vendemos tus datos.
-            Con tu permiso, usa tus credenciales de Eminus para renovar la sesión y consultar pendientes; usa tu número, toggles, actividades con campana y recordatorios para enviarte avisos.
-            Confirma la fecha original en Eminus o con tu recordatorio. Puedes apagar avisos, borrar recordatorios o desregistrar tu número.
+        <section role="note" aria-labelledby="ep-wa-privacy-heading" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+          <div id="ep-wa-privacy-heading" style="font-size:11px; font-weight:650; letter-spacing:0.02em;">Información y privacidad</div>
+          <div style="font-size:11px; color:${muted}; line-height:1.5;">
+            Eminus Plus solo informa. No modifica ni entrega tareas por ti. Con tu permiso, consulta pendientes y renueva tu sesión de Eminus.
           </div>
-        </div>
+          <details style="font-size:11px; color:${muted}; line-height:1.45;">
+            <summary style="cursor:pointer; list-style-position:inside;">Ver condiciones y control</summary>
+            <ul style="margin:6px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+              <li>No vendemos tus datos; los usamos para enviarte avisos.</li>
+              <li>Con tu permiso, usa tus credenciales de Eminus para renovar la sesión y consultar pendientes.</li>
+              <li>Avisos según tu número, selecciones, tareas con campana y recordatorios.</li>
+              <li>Confirma la fecha original en Eminus o con tu recordatorio.</li>
+              <li>Puedes apagar avisos, borrar recordatorios o desregistrar tu número.</li>
+            </ul>
+          </details>
+        </section>
         <div style="display:flex; flex-direction:column; gap:8px; padding-bottom:4px; border-bottom:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
-          <div style="font-size:12px; font-weight:600;">Tu cuenta de Eminus</div>
-          <label style="font-size:11px; color:${muted};">Usuario / matrícula</label>
-          <input type="text" class="ep-config-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder="Usuario de Eminus">
-          <label style="font-size:11px; color:${muted};">Contraseña</label>
-          <input type="password" class="ep-config-input" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" value="${epWaHtmlEsc(w.eminuspass || '')}" placeholder="Contraseña de Eminus">
-          <div style="font-size:11px; color:${muted};">Para que el servidor renueve tu sesión. No se muestra a otros.</div>
+          <div style="font-size:12px; font-weight:600;">Credenciales de Eminus</div>
+          <label for="ep-wa-eminususer" style="font-size:11px; color:${muted};">Usuario / matrícula</label>
+          <input id="ep-wa-eminususer" type="text" class="ep-config-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder="Usuario de Eminus" aria-describedby="ep-wa-eminus-note">
+          <label for="ep-wa-eminuspass" style="font-size:11px; color:${muted};">Contraseña</label>
+          <input id="ep-wa-eminuspass" type="password" class="ep-config-input" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" value="${epWaHtmlEsc(w.eminuspass || '')}" placeholder="Contraseña de Eminus" aria-describedby="ep-wa-eminus-note">
+          <div id="ep-wa-eminus-note" style="font-size:11px; color:${muted};">Para renovar tu sesión. No se muestra a otros.</div>
         </div>
-        <div style="display:flex; gap:10px;">
-          <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
+        <div role="group" aria-label="Tipos de avisos" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
+          <button type="button" class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
             <div>Avisa cuando aparezca una actividad nueva</div>
           </button>
-          <button class="ep-wa-chip" data-mode="onDue" style="${chipStyle(onDue)}" aria-pressed="${onDue}">
+          <button type="button" class="ep-wa-chip" data-mode="onDue" style="${chipStyle(onDue)}" aria-pressed="${onDue}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">RECORDATORIOS</div>
             <div>Avisa antes de que venza una entrega</div>
           </button>

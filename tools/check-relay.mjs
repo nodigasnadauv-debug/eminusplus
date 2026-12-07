@@ -237,7 +237,7 @@ const newTemplateStrings = [
   '⏰ Vence:',
   '📘 ',
   '_Mensaje automático de Eminus Plus_',
-  '*Aviso tranquilo*',
+  '*Información y privacidad*',
   'Eminus Plus solo informa',
   'No modifica ni entrega tareas por ti',
   'No vendemos tus datos',

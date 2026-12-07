@@ -1,8 +1,8 @@
-# Aviso tranquilo para notificaciones por WhatsApp
+# Información y privacidad para notificaciones por WhatsApp
 
-Texto que se incluye en todos los mensajes informativos de Eminus Plus (`buildWaText` + `/api/wa/send`; `WA_DISCLOSURE`), sin asustar. No sustituye revisión legal.
+Texto que se incluye en todos los mensajes informativos de Eminus Plus (`buildWaText` + `/api/wa/send`; `WA_DISCLOSURE`), con tono profesional y sin asustar. No sustituye revisión legal.
 
-> **Aviso tranquilo**  
+> **Información y privacidad**  
 > Eminus Plus solo informa. No modifica ni entrega tareas por ti. No vendemos tus datos; los usamos para enviarte avisos. Confirma la fecha original en Eminus o con tu recordatorio. Apaga o borra avisos en la extensión.
 
 ## Qué deja claro

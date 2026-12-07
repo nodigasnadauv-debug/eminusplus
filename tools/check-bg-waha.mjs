@@ -105,7 +105,7 @@ function main() {
   }
 
   const hasDisclosureHelper = /function\s+epnAddWaDisclosure\s*\(/.test(code) && /epnAddWaDisclosure\s*\(/.test(code);
-  allOk &= hasDisclosureHelper ? pass('epnSendWaha incluye aviso tranquilo') : fail('Falta aviso tranquilo en WAHA directo');
+  allOk &= hasDisclosureHelper ? pass('epnSendWaha incluye información y privacidad') : fail('Falta información y privacidad en WAHA directo');
 
   // 4. epnSendWaha referencias internas
   console.log('\n=== 4. Referencias en epnSendWaha ===');
