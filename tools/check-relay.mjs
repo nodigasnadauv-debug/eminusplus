@@ -397,6 +397,14 @@ for (const s of ['ep-wa-edit-phone', 'ep-wa-cancel-phone', 'ep-wa-phone-inline',
 }
 if (main.includes("case 'ep-wa-cancel-phone'") && main.includes('__epnPhoneBeforeEdit')) pass('Cancelar edición restaura el número anterior');
 else gap('Cancelar edición NO restaura el número anterior');
+if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
+else gap('Verificación OTP NO usa el número al que se envió el código');
+for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {
+  if (worker.includes(s)) pass(`OTP seguro en worker.js incluye: "${s}"`);
+  else gap(`OTP seguro en worker.js NO incluye: "${s}"`);
+}
+if (!worker.includes('function getOTP') && !worker.includes('function verifyOTP')) pass('OTP determinista eliminado (reenvío genera código nuevo)');
+else gap('OTP determinista sigue presente');
 if (bg.includes('const notificationsEnabled = onNew || onDue;') && bg.includes('else if (!notificationsEnabled)')) pass('epWaAccountStatus separa credenciales guardadas de avisos activos');
 else gap('epWaAccountStatus no separa credenciales guardadas de avisos activos');
 const saveCredentialsBlock = main.slice(

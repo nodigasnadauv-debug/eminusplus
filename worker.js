@@ -197,17 +197,18 @@ async function hmacSHA256Hex(secret, data) {
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-function getOTP(secret, phone, windowOffset = 0) {
-  const window = Math.floor(Date.now() / 600000) + windowOffset; // 10-min windows
-  return hmacSHA256Hex(secret, phone + ':' + window).then(h => h.replace(/\D/g, '').slice(0, 6).padStart(6, '0'));
+// OTP de un solo uso: 6 dígitos criptográficos, guardado como HMAC (nunca en claro)
+// con expiración de 10 min. Reenviar genera uno nuevo e invalida el anterior.
+function randomOTP() {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return String(a[0] % 1000000).padStart(6, '0');
 }
-async function verifyOTP(secret, phone, code) {
-  for (let w = -1; w <= 1; w++) {
-    const otp = await getOTP(secret, phone, w);
-    if (otp === String(code).padStart(6, '0')) return true;
-  }
-  return false;
+function otpHash(secret, phone, code) {
+  return hmacSHA256Hex(secret, 'otp:' + phone + ':' + String(code || '').replace(/\D/g, '').padStart(6, '0'));
 }
+const OTP_TTL_MS = 600000;
+const OTP_MAX_TRIES = 5;
 function base64url(data) {
   return btoa(JSON.stringify(data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
@@ -958,7 +959,10 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         if (!rl.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite de envíos alcanzado, espera 1 hora' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         const secret = env.WAHA_RELAY_SECRET;
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const otp = await getOTP(secret, phone);
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const otp = randomOTP();
+        const saved = await fsSetDoc(env, `waOtp/${phone}`, { h: await otpHash(secret, phone, otp), exp: Date.now() + OTP_TTL_MS, tries: 0, updatedAt: Date.now() });
+        if (!saved) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar el código' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
@@ -991,8 +995,24 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const secret = env.WAHA_RELAY_SECRET;
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const valid = await verifyOTP(secret, phone, code);
-        if (!valid) return new Response(JSON.stringify({ ok: false, error: 'código inválido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const rec = await fsGetDoc(env, `waOtp/${phone}`);
+        const expired = !rec || !rec.h || Number(rec.exp || 0) < Date.now();
+        if (expired) {
+          if (rec) await fsDelDoc(env, `waOtp/${phone}`);
+          return new Response(JSON.stringify({ ok: false, error: 'código inválido o expirado, pedí otro', code: 'otp_invalido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const tries = Number(rec.tries || 0);
+        if (tries >= OTP_MAX_TRIES) {
+          await fsDelDoc(env, `waOtp/${phone}`);
+          return new Response(JSON.stringify({ ok: false, error: 'demasiados intentos, pedí otro código', code: 'otp_tries' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const valid = safeEqual(await otpHash(secret, phone, code), rec.h);
+        if (!valid) {
+          await fsSetDoc(env, `waOtp/${phone}`, { ...rec, tries: tries + 1, updatedAt: Date.now() });
+          return new Response(JSON.stringify({ ok: false, error: 'código inválido o expirado, pedí otro', code: 'otp_invalido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        await fsDelDoc(env, `waOtp/${phone}`);
         const token = await makeToken(secret, phone);
         return new Response(JSON.stringify({ ok: true, token }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {

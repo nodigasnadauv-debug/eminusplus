@@ -12689,6 +12689,7 @@ function __epWaHandleClick(btn, id) {
       }
       window.__epnPhoneEditing = false;
       window.__epnCodeStep = false;
+      window.__epnPendingPhone = '';
       __epnPaint();
       try{ navigator.vibrate?.(10); }catch{}
       break;
@@ -12703,6 +12704,11 @@ function __epWaHandleClick(btn, id) {
         btn.disabled = false; btn.textContent = 'Enviarme el código';
         if (resp && resp.ok) {
           setStatus('Te enviamos un código por WhatsApp', 'ok');
+          // Fija el número al que se envió el OTP: la verificación debe usar ESTE,
+          // no un valor viejo de cfg (el input prellenado no dispara el debounce).
+          const c = loadEpConfig();
+          if (c.waha) { c.waha.phone = p; saveEpConfig(c); }
+          window.__epnPendingPhone = p;
           // Si ya había un token de relay (número viejo), el estado seguiría en
           // 'modos'; forzamos el paso de código para completar la re-verificación.
           window.__epnPhoneEditing = false;
@@ -12722,11 +12728,12 @@ function __epWaHandleClick(btn, id) {
     case 'ep-wa-verify': {
       const otpInput = document.querySelector('#ep-wa-otp');
       const code = otpInput ? otpInput.value.replace(/\D/g, '') : '';
+      const verifyPhone = window.__epnPendingPhone || phone;
       if (!code || code.length !== 6) { setStatus('Ingresa el código de 6 dígitos', 'error'); try{ navigator.vibrate?.(6); }catch{}; return; }
       btn.disabled = true; btn.textContent = 'Verificando...';
-      chrome.runtime.sendMessage({ action: 'epWaVerify', phone, code }, (resp) => {
+      chrome.runtime.sendMessage({ action: 'epWaVerify', phone: verifyPhone, code }, (resp) => {
         void chrome.runtime.lastError;
-        try{ console.debug('[EP-WA] epWaVerify request', { phone, code }); }catch{}
+        try{ console.debug('[EP-WA] epWaVerify request', { phone: verifyPhone, code }); }catch{}
         try{ console.debug('[EP-WA] epWaVerify response', resp); }catch{}
         btn.disabled = false; btn.textContent = 'Verificar';
         if (resp && resp.ok) {
@@ -12734,10 +12741,16 @@ function __epWaHandleClick(btn, id) {
           if (otpInput) otpInput.value = '';
           window.__epnCodeStep = false;
           window.__epnPhoneEditing = false;
+          window.__epnPendingPhone = '';
           __epnPaint();
         } else {
-          if (chrome.runtime.lastError) setStatus('Extensión no recargada, recargá la pestaña', 'error');
-          else setStatus('Ese código no es, pedí otro', 'error');
+          const err = resp?.error || '';
+          let msg = 'No se pudo verificar, intentá de nuevo';
+          if (chrome.runtime.lastError) msg = 'Extensión no recargada, recargá la pestaña';
+          else if (/expirado|inválido|invalido/i.test(err)) msg = 'Código inválido o expirado, pedí otro';
+          else if (/demasiados intentos/i.test(err)) msg = 'Demasiados intentos, pedí otro código';
+          else if (err) msg = err;
+          setStatus(msg, 'error');
         }
         try{ navigator.vibrate?.(10); }catch{}
       });
@@ -12749,6 +12762,7 @@ function __epWaHandleClick(btn, id) {
       saveEpConfig(cur);
       window.__epnCodeStep = false;
       window.__epnPhoneEditing = false;
+      window.__epnPendingPhone = '';
       __epnPaint();
       try{ navigator.vibrate?.(10); }catch{}
       break;
@@ -12762,6 +12776,7 @@ function __epWaHandleClick(btn, id) {
         saveEpConfig(cur);
         window.__epnCodeStep = false;
         window.__epnPhoneEditing = false;
+        window.__epnPendingPhone = '';
         btn.disabled = false; btn.textContent = 'Cambiar número';
         __epnPaint();
         try{ navigator.vibrate?.(10); }catch{}
