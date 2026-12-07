@@ -53,34 +53,35 @@ Activa un aviso desde Eminus. Si recibes el mensaje en WhatsApp, todo funciona.
 
 **Evento (instantáneo):**
 ```
-📚 *Eminus Plus*
+*Eminus Plus* · Tarea nueva
 
 *Tarea: Introducción a la Programación*
-📘 Programación I
-⏰ Vence: mañana
+Programación I
+Vence: mañana
 
 _Mensaje automático de Eminus Plus_
+*Información y privacidad*
+Eminus Plus solo informa. No modifica ni entrega tareas por ti. ...
 ```
 
 **Digest (resumen diario):**
 ```
-📚 *Eminus Plus* — *3 pendientes*
+*Eminus Plus* · Resumen
+*3 pendientes*
 
 *1. Tarea: Introducción a la Programación*
-📘 Programación I
-⏰ Vence: mañana
+Programación I · Vence: mañana
 
 *2. Ensayo de Ética*
-📘 Ética
-⏰ Vence: vie 5 dic, 23:59
+Ética · Vence: vie 5 dic, 23:59
 
 _Mensaje automático de Eminus Plus_
 ```
 
-- Cabecera con `📚 *Eminus Plus*` (digest añade ` — *N pendientes*`)
+- Cabecera `*Eminus Plus* · <tipo>` (`Tarea nueva`, `Recordatorio`, `Resumen`)
 - Título en negrita con `*` (evento: una línea; digest: numerado `*1. ...*`)
-- 📘 curso y ⏰ vence sin etiquetas en negrita
-- Footer exacto: `_Mensaje automático de Eminus Plus_`
+- Curso y vence en texto plano, sin emojis
+- Footer exacto: `_Mensaje automático de Eminus Plus_` + aviso de privacidad
 
 ## Troubleshooting
 

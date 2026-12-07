@@ -234,9 +234,10 @@ if (wahaKeyInternoIdx !== -1) {
 
 // 7. worker.js contiene los strings de la plantilla nueva
 const newTemplateStrings = [
-  '📚 *Eminus Plus*',
-  '⏰ Vence:',
-  '📘 ',
+  '*Eminus Plus* · ',
+  'Vence: ',
+  'Tarea nueva',
+  'Recordatorio',
   '_Mensaje automático de Eminus Plus_',
   '*Información y privacidad*',
   'Eminus Plus solo informa',
@@ -248,6 +249,10 @@ const newTemplateStrings = [
 for (const s of newTemplateStrings) {
   if (worker.includes(s)) pass(`worker.js contiene string de plantilla nueva: "${s}"`);
   else gap(`worker.js NO contiene string de plantilla nueva: "${s}" (T01 en vuelo)`);
+}
+for (const emoji of ['📚', '📘', '⏰']) {
+  if (!worker.includes(emoji)) pass(`worker.js sin emoji en mensajes: "${emoji}"`);
+  else gap(`worker.js todavía usa emoji en mensajes: "${emoji}"`);
 }
 
 // 8. worker.js NO usa el formato viejo en /api/wa/send

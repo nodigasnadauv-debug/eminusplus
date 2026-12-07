@@ -278,18 +278,21 @@ const WA_DISCLOSURE = [
 ].join('\n');
 
 // Plantilla fija de mensajes (misma que usa /api/wa/send)
+// Diseño sobrio: encabezado de marca + tipo, bloque por aviso y pie de privacidad.
+const WA_KIND_LABEL = { new: 'Tarea nueva', due: 'Recordatorio', digest: 'Resumen', test: 'Aviso' };
 function buildWaText(kind, items) {
   const clean = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
-  let msg = '📚 *Eminus Plus*';
-  if (kind === 'digest') msg += ` — *${items.length} pendientes*`;
-  msg += '\n\n';
+  const label = WA_KIND_LABEL[kind] || WA_KIND_LABEL.test;
+  let msg = `*Eminus Plus* · ${label}\n`;
+  if (kind === 'digest') msg += `*${items.length} pendientes*\n`;
+  msg += '\n';
   if (kind === 'digest') {
     items.forEach((it, i) => {
-      msg += `*${i + 1}. ${clean(it.titulo)}*\n📘 ${clean(it.curso)}\n⏰ Vence: ${clean(it.vence)}\n\n`;
+      msg += `*${i + 1}. ${clean(it.titulo)}*\n${clean(it.curso)} · Vence: ${clean(it.vence)}\n\n`;
     });
   } else {
     for (const it of items) {
-      msg += `*${clean(it.titulo)}*\n📘 ${clean(it.curso)}\n⏰ Vence: ${clean(it.vence)}\n\n`;
+      msg += `*${clean(it.titulo)}*\n${clean(it.curso)}\nVence: ${clean(it.vence)}\n\n`;
     }
   }
   msg += '_Mensaje automático de Eminus Plus_';
@@ -1020,7 +1023,7 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         try {
           const resp = await fetch(`${wahaUrl}/api/sendText`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
-            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `📚 *Eminus Plus*\n\nTu código de verificación es *${otp}*.\nCaduca en 10 minutos.\n\n_Mensaje automático de Eminus Plus_. Solo verifica que el número sea tuyo; no modifica tareas ni hace gestiones en Eminus._` }),
+            body: JSON.stringify({ session: 'eminus', chatId: phone + '@c.us', text: `*Eminus Plus*\n\nCódigo de verificación: *${otp}*\nCaduca en 10 minutos.\n\n_No compartas este código. Solo verifica que el número sea tuyo; no modifica tareas ni hace gestiones en Eminus._` }),
             signal: controller.signal
           });
           clearTimeout(t);
@@ -1090,16 +1093,7 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
           if (!it.titulo || !it.curso || !it.vence) return new Response(JSON.stringify({ ok: false, error: 'item inválido (requiere titulo, curso, vence)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         }
         const cleanField = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
-        let msg = '📚 *Eminus Plus*';
-        if (kind === 'digest') msg += ` — *${items.length} pendientes*`;
-        msg += '\n\n';
-        if (kind === 'digest') {
-          items.forEach((it, i) => { msg += `*${i + 1}. ${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`; });
-        } else {
-          for (const it of items) { msg += `*${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n`; }
-        }
-        msg += '_Mensaje automático de Eminus Plus_';
-        msg += WA_DISCLOSURE;
+        const msg = buildWaText(kind, items);
         const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
