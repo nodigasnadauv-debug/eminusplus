@@ -389,6 +389,8 @@ if (main.includes('function epWaPhoneDisplay(') && main.includes('accountResp?.p
 else gap('Número vinculado NO usa accountResp.phone como fallback');
 if (main.includes('digits.slice(-10)')) pass('Número vinculado formatea últimos 10 dígitos (sin lada 52/521)');
 else gap('Número vinculado no normaliza lada 52/521');
+if (main.includes('removeStaleSteps') && main.includes("querySelectorAll('.ep-wa-step')")) pass('Repintado WA elimina pasos viejos (no duplica sección)');
+else gap('Repintado WA no elimina pasos viejos (riesgo de duplicar sección)');
 if (bg.includes('const notificationsEnabled = onNew || onDue;') && bg.includes('else if (!notificationsEnabled)')) pass('epWaAccountStatus separa credenciales guardadas de avisos activos');
 else gap('epWaAccountStatus no separa credenciales guardadas de avisos activos');
 const saveCredentialsBlock = main.slice(

@@ -12332,7 +12332,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const credentialsEditing = window.__epnCredentialsEditing === true;
   const credentialsView = !credentialsEditing && hasSavedCredentials;
   const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing)].join('|');
-  const _paintedStep = card.querySelector('.ep-wa-step');
+  const _paintedStep = [...card.querySelectorAll('.ep-wa-step')].pop();
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
   // Preservar posición de scroll del contenedor scrolleable (widget o window)
@@ -12348,6 +12348,12 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const fadeDur = reduceMotion ? 0 : 180;
   const slideDur = reduceMotion ? 0 : 120;
   const hasTransform = !reduceMotion;
+  // Un solo paso visible: si un repintado se cruza con la animación del anterior,
+  // el timeout del primero dejaba su entrante huérfano y la sección se duplicaba.
+  // Por eso cada repintado limpia TODOS los pasos previos, no sólo el capturado.
+  const removeStaleSteps = (keep) => {
+    card.querySelectorAll('.ep-wa-step').forEach((el) => { if (el !== keep) el.remove(); });
+  };
   const outgoing = card.querySelector('.ep-wa-step');
   const paintNew = (html) => {
     const incoming = document.createElement('div');
@@ -12363,7 +12369,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
       outgoing.style.opacity = '0';
       if (hasTransform) outgoing.style.transform = 'translateY(-4px)';
       setTimeout(() => {
-        outgoing.remove();
+        removeStaleSteps(incoming);
         card.appendChild(incoming);
         epWaRestoreCredentials(incoming);
         requestAnimationFrame(() => {
@@ -12375,6 +12381,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         });
       }, slideDur);
     } else {
+      removeStaleSteps(incoming);
       card.appendChild(incoming);
       epWaRestoreCredentials(incoming);
       requestAnimationFrame(() => {
