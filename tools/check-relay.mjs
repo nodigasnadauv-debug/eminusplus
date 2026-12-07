@@ -406,6 +406,8 @@ if (bg.includes('linked: hasRelayToken')) pass('Estado de cuenta expone linked (
 else gap('Estado de cuenta NO expone linked');
 if (bg.includes("changes['ep_notif_tasks_v1']")) pass('Campanita por tarea dispara la subida al relay');
 else gap('Campanita por tarea NO dispara la subida al relay');
+if (main.includes('epWaSyncReminders') && bg.includes("message.action === 'epWaSyncReminders'")) pass('Campanita sincroniza al instante con aviso de error');
+else gap('Campanita NO sincroniza al instante / no avisa error');
 if (bg.includes('thresholdHours: h') && bg.includes('EPN_VALID_THRESHOLDS')) pass('Reminders del payload respetan los umbrales configurados');
 else gap('Reminders del payload NO respetan los umbrales configurados');
 for (const s of ['ep-wa-delete-data', 'ep-wa-confirm-delete-data', 'ep-wa-cancel-delete-data', 'epWaDeleteData', '__epnManageOpen']) {

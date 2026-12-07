@@ -11048,6 +11048,19 @@ async function renderActivitiesList(activities) {
             syncBell();
             try { navigator.vibrate?.(10); } catch {}
             try { __ep_epnToastBell(enabling); } catch {}
+            // Sincroniza la cuenta (reminders) al instante; si falla, se avisa en el toast
+            // en vez de fallar en silencio.
+            try {
+              chrome.runtime.sendMessage({ action: 'epWaSyncReminders' }, (resp) => {
+                void chrome.runtime.lastError;
+                if (chrome.runtime.lastError || !resp || !resp.ok) {
+                  const err = chrome.runtime.lastError?.message || resp?.error || 'sin conexión';
+                  const toast = document.querySelector('.ep-bell-toast');
+                  const span = toast && toast.querySelector('span:last-of-type');
+                  if (span) span.textContent = 'No se pudo sincronizar: ' + err;
+                }
+              });
+            } catch {}
             // Al encender: check inmediato para avisar umbrales ya cruzados (sin esperar 30 min)
             if (enabling) try { chrome.runtime.sendMessage({ action: 'epNotifCheck' }, () => { void chrome.runtime.lastError; }); } catch {}
           } catch {}

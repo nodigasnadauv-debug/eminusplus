@@ -1614,6 +1614,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Sincroniza al relay los recordatorios de campanita tras un toggle.
+  if (message.action === 'epWaSyncReminders') {
+    (async () => {
+      try { sendResponse(await epnPushAccount()); }
+      catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
   // Registro de cuenta para revisión del servidor (S05); separado de credenciales.
   // Activar avisos usa epWaRegisterAccount + onNew/onDue explícitos, nunca guardar credenciales.
   if (message.action === 'epWaRegisterAccount') {
