@@ -12228,7 +12228,7 @@ if(!window.__epWaDelegationBound){
         const cur = loadEpConfig();
         if (!cur.waha) cur.waha = {};
         if (t.matches('[data-waha-field="eminususer"]')) cur.waha.eminususer = t.value.trim();
-        if (t.matches('[data-waha-field="eminuspass"]')) cur.waha.eminuspass = t.value.trim();
+        if (t.matches('[data-waha-field="eminuspass"]')) cur.waha.eminuspass = t.value;
         saveEpConfig(cur);
       }, 400);
     }
@@ -12252,6 +12252,56 @@ if(!window.__epWaDelegationBound){
 }
 
 // ===== WHATSAPP FLOW — PAINT MACHINE (GLOBAL SCOPE for delegation) =====
+// Premium, accessible credential fields. Scoped styles; no dependencies.
+const EP_WA_PREMIUM_CSS = `
+.ep-wa-section-title{font-size:13px;font-weight:650;color:inherit;text-align:center;letter-spacing:.01em;}
+.ep-wa-privacy-note{color:inherit;}
+.ep-wa-credentials{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:12px 14px;margin:0;border-radius:14px;border:1px solid var(--ep-wa-border,#334155);background:var(--ep-wa-surface-2,#0f172a);color:var(--ep-wa-text,#f1f5f9);}
+.ep-wa-credentials *{box-sizing:border-box;}
+.ep-wa-credentials__head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px;}
+.ep-wa-credentials__title{font-size:12px;font-weight:650;color:var(--ep-wa-text);letter-spacing:.01em;}
+.ep-wa-credentials__secure{display:inline-flex;align-items:center;border:1px solid var(--ep-wa-border);border-radius:999px;padding:3px 8px;color:var(--ep-wa-muted);background:var(--ep-wa-surface);font-size:10px;font-weight:600;line-height:1;}
+.ep-wa-field{position:relative;display:flex;flex-direction:column;gap:7px;}
+.ep-wa-field--floating{min-height:48px;}
+.ep-wa-input{width:100%;min-height:48px;margin:0;padding:14px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);color:var(--ep-wa-text);-webkit-text-fill-color:var(--ep-wa-text);caret-color:var(--ep-wa-accent);font:inherit;font-size:14px;line-height:1.4;letter-spacing:0;outline:none;box-shadow:0 1px 2px rgba(2,6,23,.12);transition:border-color 160ms ease-out,box-shadow 160ms ease-out,background-color 160ms ease-out;}
+.ep-wa-input::placeholder{color:transparent;opacity:1;-webkit-text-fill-color:transparent;}
+.ep-wa-input:hover{border-color:var(--ep-wa-accent);}
+.ep-wa-input:focus-visible{border-color:var(--ep-wa-accent);box-shadow:0 0 0 3px rgba(6,182,212,.18),0 8px 22px rgba(2,6,23,.12);background:var(--ep-wa-surface);}
+.ep-wa-input:disabled{opacity:.55;cursor:not-allowed;}
+.ep-wa-input:autofill,.ep-wa-input:-webkit-autofill{-webkit-text-fill-color:var(--ep-wa-text);box-shadow:0 0 0 1000px var(--ep-wa-surface) inset,0 0 0 3px transparent;}
+.ep-wa-field--floating>label{position:absolute;left:13px;top:50%;transform:translateY(-50%);padding:0 4px;margin:0;color:var(--ep-wa-muted);font-size:13px;font-weight:500;line-height:1;pointer-events:none;background:transparent;transition:top 150ms ease-out,transform 150ms ease-out,font-size 150ms ease-out,color 150ms ease-out;}
+.ep-wa-input:focus-visible+label,.ep-wa-input:not(:placeholder-shown)+label{top:0;transform:translateY(-50%);font-size:10px;font-weight:600;color:var(--ep-wa-accent);background:var(--ep-wa-surface);}
+.ep-wa-input--with-action{padding-right:82px;}
+.ep-wa-input-action{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:34px;padding:6px 9px;border:1px solid var(--ep-wa-border);border-radius:8px;background:var(--ep-wa-surface);color:var(--ep-wa-text);font-size:11px;font-weight:600;line-height:1;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out;}
+.ep-wa-input-action:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);background:var(--ep-wa-surface);}
+.ep-wa-input-action:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
+.ep-wa-input-action[aria-pressed="true"]{color:var(--ep-wa-accent);border-color:var(--ep-wa-accent);}
+.ep-wa-field-note{margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.45;}
+.ep-wa-save{width:100%;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 14px;border:1px solid var(--ep-wa-accent);border-radius:11px;background:var(--ep-wa-accent);color:#fff;-webkit-text-fill-color:#fff;font:inherit;font-size:13px;font-weight:650;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px rgba(6,182,212,.22);transition:transform 120ms ease-out,filter 120ms ease-out,box-shadow 120ms ease-out;}
+.ep-wa-save:hover{filter:brightness(1.06);box-shadow:0 10px 24px rgba(6,182,212,.30);}
+.ep-wa-save:active{transform:scale(.98);filter:brightness(.96);}
+.ep-wa-save:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
+.ep-wa-save[disabled]{opacity:.55;cursor:wait;transform:none;filter:none;}
+.ep-wa-save-status{min-height:16px;margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.4;text-align:center;}
+.ep-wa-save-status[data-type="ok"]{color:var(--ep-wa-accent);}
+.ep-wa-save-status[data-type="error"]{color:#f87171;}
+@media (prefers-color-scheme:dark){.ep-wa-credentials{--ep-wa-surface:#0b1220;--ep-wa-surface-2:#111c2e;}}
+@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save{transition:none!important;}}
+`;
+
+// Helper: restaura valores sin renderizar password en atributo `value`.
+function epWaRestoreCredentials(container) {
+  try {
+    let saved = {};
+    const cur = loadEpConfig();
+    saved = cur?.waha || {};
+    const u = container.querySelector('#ep-wa-eminususer');
+    const p = container.querySelector('#ep-wa-eminuspass');
+    if (u && !u.value) u.value = saved.eminususer || '';
+    if (p && !p.value) p.value = saved.eminuspass || '';
+  } catch {}
+}
+
 // Helper: determina el paso actual según cfg + estado de cuenta (respuesta epWaAccountStatus)
 function __epnGetStep(cfg, accountResp) {
   // 1) Respuesta válida del background con step ya calculado → úsalo directo
@@ -12312,7 +12362,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     incoming.className = 'ep-wa-step';
     const trans = hasTransform ? 'opacity 180ms ease-out, transform 180ms ease-out' : 'opacity 180ms ease-out';
     incoming.style.cssText = 'opacity:0;' + (hasTransform ? ' transform:translateY(4px);' : '') + ' transition:' + trans + ';';
-    incoming.innerHTML = html;
+    incoming.innerHTML = `<style data-ep-wa-premium>${EP_WA_PREMIUM_CSS}</style>${html}`;
     incoming.dataset.epWaStep = String(step);
     incoming.dataset.epWaSig = _waSig;
     if (outgoing) {
@@ -12323,6 +12373,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
       setTimeout(() => {
         outgoing.remove();
         card.appendChild(incoming);
+        epWaRestoreCredentials(incoming);
         requestAnimationFrame(() => {
           incoming.style.opacity = '1';
           if (hasTransform) incoming.style.transform = 'translateY(0)';
@@ -12333,6 +12384,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
       }, slideDur);
     } else {
       card.appendChild(incoming);
+      epWaRestoreCredentials(incoming);
       requestAnimationFrame(() => {
         incoming.style.opacity = '1';
         if (hasTransform) incoming.style.transform = 'translateY(0)';
@@ -12371,8 +12423,8 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     const chipStyle = (active) => `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${active ? accent : (isDark ? '#334155' : '#e2e8f0')}; background:${active ? (isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)') : 'transparent'}; color:${active ? accent : (isDark ? '#cbd5e1' : '#475569')}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
-        <div style="font-size:13px; font-weight:600; color:#0f172a; text-align:center;">¿Qué quieres recibir?</div>
-        <section role="note" aria-labelledby="ep-wa-privacy-heading" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+        <div class="ep-wa-section-title">¿Qué quieres recibir?</div>
+        <section role="note" aria-labelledby="ep-wa-privacy-heading" style="color:${isDark ? '#f1f5f9' : '#0f172a'}; display:flex; flex-direction:column; gap:6px; padding:12px 14px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
           <div id="ep-wa-privacy-heading" style="font-size:11px; font-weight:650; letter-spacing:0.02em;">Información y privacidad</div>
           <div style="font-size:11px; color:${muted}; line-height:1.5;">
             Eminus Plus solo informa. No modifica ni entrega tareas por ti. Con tu permiso, consulta pendientes y renueva tu sesión de Eminus.
@@ -12388,13 +12440,26 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
             </ul>
           </details>
         </section>
-        <div style="display:flex; flex-direction:column; gap:8px; padding-bottom:4px; border-bottom:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
-          <div style="font-size:12px; font-weight:600;">Credenciales de Eminus</div>
-          <label for="ep-wa-eminususer" style="font-size:11px; color:${muted};">Usuario / matrícula</label>
-          <input id="ep-wa-eminususer" type="text" class="ep-config-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder="Usuario de Eminus" aria-describedby="ep-wa-eminus-note">
-          <label for="ep-wa-eminuspass" style="font-size:11px; color:${muted};">Contraseña</label>
-          <input id="ep-wa-eminuspass" type="password" class="ep-config-input" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" value="${epWaHtmlEsc(w.eminuspass || '')}" placeholder="Contraseña de Eminus" aria-describedby="ep-wa-eminus-note">
-          <div id="ep-wa-eminus-note" style="font-size:11px; color:${muted};">Para renovar tu sesión. No se muestra a otros.</div>
+        <div class="ep-wa-credentials"
+          style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent);">
+          <div class="ep-wa-credentials__head">
+            <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
+            <span class="ep-wa-credentials__secure">Protegidas</span>
+          </div>
+          <div class="ep-wa-field ep-wa-field--floating">
+            <input id="ep-wa-eminususer" type="text" class="ep-wa-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder=" " aria-describedby="ep-wa-eminus-note">
+            <label for="ep-wa-eminususer">Usuario / matrícula</label>
+          </div>
+          <div class="ep-wa-field ep-wa-field--floating ep-wa-field--password">
+            <input id="ep-wa-eminuspass" type="password" class="ep-wa-input ep-wa-input--with-action" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" placeholder=" " aria-describedby="ep-wa-eminus-note">
+            <label for="ep-wa-eminuspass">Contraseña</label>
+            <button type="button" id="ep-wa-toggle-pass" class="ep-wa-input-action" aria-pressed="false" aria-controls="ep-wa-eminuspass" aria-label="Mostrar contraseña">Mostrar</button>
+          </div>
+          <div id="ep-wa-eminus-note" class="ep-wa-field-note">Para renovar tu sesión. No se muestra a otros.</div>
+          <button type="button" id="ep-wa-save-eminus" class="ep-wa-save" aria-describedby="ep-wa-save-status">
+            <span aria-hidden="true">✓</span> Guardar credenciales
+          </button>
+          <div id="ep-wa-save-status" class="ep-wa-save-status" role="status" aria-live="polite"></div>
         </div>
         <div role="group" aria-label="Tipos de avisos" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
           <button type="button" class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
@@ -12869,6 +12934,87 @@ function __ep_cfg_restoreScroll(w){
 function renderEpConfigSections(w){
   if(!w) w=document.querySelector('.ep-config-widget');
   if(!w) return;
+
+  // FEATURE CWS-PREMIUM — guardar credenciales + contraseña visible + feedback
+  if (!window.__epWaPremiumCredentialsBound) {
+    window.__epWaPremiumCredentialsBound = true;
+
+    const epWaSetSaveFeedback = (msg, type = 'ok') => {
+      const local = document.querySelector('#ep-wa-save-status');
+      const global = document.querySelector('#ep-notif-wa-status');
+      if (local) {
+        local.textContent = msg;
+        if (type) local.dataset.type = type; else local.removeAttribute('data-type');
+      }
+      if (global) {
+        global.textContent = msg;
+        global.style.color = type === 'error' ? '#ef4444' : (type === 'ok' ? '#10b981' : '');
+      }
+    };
+
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+
+      const togglePass = t.closest('#ep-wa-toggle-pass');
+      if (togglePass) {
+        e.preventDefault();
+        const pass = document.querySelector('#ep-wa-eminuspass');
+        if (!pass) return;
+        const show = pass.type === 'password';
+        pass.type = show ? 'text' : 'password';
+        togglePass.textContent = show ? 'Ocultar' : 'Mostrar';
+        togglePass.setAttribute('aria-pressed', String(show));
+        togglePass.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+        try { navigator.vibrate?.(5); } catch {}
+        return;
+      }
+
+      const saveBtn = t.closest('#ep-wa-save-eminus');
+      if (saveBtn) {
+        e.preventDefault();
+        (async () => {
+          const cur = loadEpConfig();
+          if (!cur.waha) cur.waha = {};
+          const userEl = document.querySelector('[data-waha-field="eminususer"]');
+          const passEl = document.querySelector('[data-waha-field="eminuspass"]');
+          cur.waha.eminususer = String(userEl?.value || '').trim();
+          cur.waha.eminuspass = String(passEl?.value || ''); // no recortar contraseña; el servidor normaliza
+          saveEpConfig(cur);
+
+          saveBtn.disabled = true;
+          saveBtn.dataset.saving = '1';
+          epWaSetSaveFeedback('Guardando…', '');
+
+          try {
+            // `epnPushAccount` lee ep_cfg fresco, incluyendo eminususer/eminuspass,
+            // onNew/onDue, recordatorios, schedule, número. Merge server-side no borra.
+            await new Promise((resolve) => {
+              try {
+                chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+                  const err = chrome.runtime.lastError?.message || resp?.error || resp?.json?.error || '';
+                  if (chrome.runtime.lastError || !resp?.ok) {
+                    epWaSetSaveFeedback(err || 'Guardado localmente; no se pudo sincronizar', 'error');
+                  } else {
+                    epWaSetSaveFeedback('Guardado', 'ok');
+                  }
+                  try { navigator.vibrate?.(10); } catch {}
+                  resolve();
+                });
+              } catch (err) {
+                epWaSetSaveFeedback(String(err || 'Guardado localmente; no se pudo sincronizar'), 'error');
+                resolve();
+              }
+            });
+          } finally {
+            saveBtn.disabled = false;
+            delete saveBtn.dataset.saving;
+          }
+        })().catch((err) => epWaSetSaveFeedback(String(err || 'No se pudo guardar'), 'error'));
+      }
+    }, true);
+  }
+
   // FIX scroll config: guarda la posición antes de tocar el DOM y restaurala al final
   try{ __ep_cfg_trackScroll(w); }catch{}
   const _cfgBody = w.querySelector('.ep-config-body');
@@ -13343,7 +13489,7 @@ function renderEpConfigSections(w){
         <p class="ep-cfg-label">Avisos de vencimiento</p>
         <div class="ep-cfg-row">
           <div>
-            <div style="font-size:13px; font-weight:600; color:#0f172a;" class="ep-cfg-title-dark">Campana por tarea</div>
+            <div style="font-size:13px; font-weight:600; color:inherit;" class="ep-cfg-title-dark">Campana por tarea</div>
             <div class="ep-cfg-desc">Activa la campana en cada tarjeta del widget de tareas para avisar solo de esa tarea. Chrome debe estar abierto (aunque sea en segundo plano).</div>
           </div>
         </div>
@@ -13359,7 +13505,7 @@ function renderEpConfigSections(w){
         <p class="ep-cfg-label">Nuevas tareas</p>
         <div class="ep-cfg-row">
           <div>
-            <div style="font-size:13px; font-weight:600; color:#0f172a;" class="ep-cfg-title-dark">Notificar tarea nueva</div>
+            <div style="font-size:13px; font-weight:600; color:inherit;" class="ep-cfg-title-dark">Notificar tarea nueva</div>
             <div class="ep-cfg-desc">Te avisa cuando aparezca una actividad que aún no hayas visto en pantalla. Lo que ya viste en el widget no se repite.</div>
           </div>
           <button class="ep-toggle ${cfg.notifNew?'on':''}" data-ntf-toggle="notifNew" aria-label="Notificar nuevas tareas"></button>
@@ -13371,13 +13517,13 @@ function renderEpConfigSections(w){
         <div id="ep-wa-step-card" style="position:relative; min-height:120px;">
           <!-- Step content injected by __epnPaint -->
         </div>
-        <div id="ep-notif-wa-status" style="margin-top:10px; font-size:12px; font-weight:600; color:#0f172a; min-height:18px;"></div>
+        <div id="ep-notif-wa-status" style="margin-top:10px; font-size:12px; font-weight:600; color:${cfg.dark ? '#94a3b8' : '#64748b'}; min-height:18px;"></div>
       </div>
       <div class="ep-cfg-group">
         <p class="ep-cfg-label">Estado</p>
         <div class="ep-cfg-row" style="align-items:flex-start;">
           <div>
-            <div id="ep-notif-status" style="font-size:12px; font-weight:600; color:#0f172a;"></div>
+            <div id="ep-notif-status" style="font-size:12px; font-weight:600; color:${cfg.dark ? '#94a3b8' : '#64748b'};"></div>
             <div class="ep-cfg-desc" id="ep-notif-hint"></div>
           </div>
         </div>
@@ -21923,4 +22069,5 @@ if(location.pathname.includes('/page/course/list')){
   const schedule = () => { try { if (_t) clearTimeout(_t); _t = setTimeout(flush, 800); } catch {} };
   try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
 })();
+
 
