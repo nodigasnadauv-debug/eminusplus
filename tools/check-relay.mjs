@@ -340,6 +340,7 @@ for (const s of [
   'Enviar notificación de prueba',
   'ep-notif-test',
   'ep-notif-wa-test',
+  'ep-wa-change-phone',
   'epNotifTest',
   'epnNotifTest',
   '¿Qué quieres recibir?',

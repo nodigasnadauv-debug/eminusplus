@@ -12101,7 +12101,7 @@ if(!window.__epWaDelegationBound){
   document.addEventListener('click', (e) => {
     const target = e.target;
 
-    // Botones por id: ep-wa-enroll, ep-wa-verify, ep-wa-back-phone, ep-wa-change-phone,
+    // Botones por id: ep-wa-enroll, ep-wa-verify, ep-wa-back-phone,
     // ep-wa-register-account, ep-wa-unregister
     const btnId = target.id;
     if (btnId && btnId.startsWith('ep-wa-')) {
@@ -12636,7 +12636,6 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
 
         <button type="button" class="ep-wa-save" id="ep-wa-edit-eminus" aria-label="Editar credenciales de Eminus" style="--ep-wa-accent:var(--ep-accent);"><span aria-hidden="true">✎</span> Editar credenciales</button>
         <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
-        <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>
       </div>`;
   }
   paintNew(html);
@@ -12857,22 +12856,6 @@ function __epWaHandleClick(btn, id) {
       window.__epnPendingPhone = '';
       __epnPaint();
       try{ navigator.vibrate?.(10); }catch{}
-      break;
-    }
-    case 'ep-wa-change-phone': {
-      btn.disabled = true; btn.textContent = 'Cambiando...';
-      chrome.runtime.sendMessage({ action: 'epWaUnregisterAccount' }, (resp) => {
-        void chrome.runtime.lastError;
-        const cur = loadEpConfig();
-        if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
-        saveEpConfig(cur);
-        window.__epnCodeStep = false;
-        window.__epnPhoneEditing = false;
-        window.__epnPendingPhone = '';
-        btn.disabled = false; btn.textContent = 'Cambiar número';
-        __epnPaint();
-        try{ navigator.vibrate?.(10); }catch{}
-      });
       break;
     }
     case 'ep-wa-register-account': {

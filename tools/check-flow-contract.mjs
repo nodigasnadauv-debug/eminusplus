@@ -80,7 +80,7 @@ for (const { name, required, gap } of requiredFns) {
 console.log('\n=== CHECK 2: IDs de controles ↔ handlers (main.js) ===');
 
 const flowIds = [
-  'ep-wa-enroll', 'ep-wa-verify', 'ep-wa-back-phone', 'ep-wa-change-phone',
+  'ep-wa-enroll', 'ep-wa-verify', 'ep-wa-back-phone',
   'ep-wa-register-account', 'ep-wa-unregister',
   'ep-notif-wa-status', 'ep-wa-account-status',
   'ep-wa-step-card',
