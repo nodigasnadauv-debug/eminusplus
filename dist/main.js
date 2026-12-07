@@ -878,7 +878,7 @@ function loadEpConfig(){
 function saveEpConfig(cfg){
   try{ localStorage.setItem('ep_cfg', JSON.stringify(cfg)); }catch{}
   try{ sessionStorage.setItem('ep_cfg', JSON.stringify(cfg)); }catch{}
-  try{ chrome.storage.local.set({ ep_cfg: cfg }).catch(()=>{}); }catch{}
+  try{ return chrome.storage.local.set({ ep_cfg: cfg }).catch(()=>{}); }catch{ return Promise.resolve(); }
 }
 // Ocultar nombre del encabezado (span h5 de la topbar). CSS puro: vale para el elemento
 // cuando sea que aparezca, sin MutationObserver. Default OFF.
@@ -12177,16 +12177,13 @@ if(!window.__epWaDelegationBound){
       const clean = t.value.replace(/\D/g, '').slice(0, 6);
       if (clean !== t.value) t.value = clean;
     }
-    // Credenciales Eminus en step 'modos'
+    // Credenciales Eminus en step 'modos': borrador de sesión, NO se persiste.
+    // Persistir al teclear hacía que el estado dijera "Guardadas" sin haber guardado.
     if (t.matches('[data-waha-field="eminususer"]') || t.matches('[data-waha-field="eminuspass"]')) {
-      clearTimeout(t.__ep_debounce);
-      t.__ep_debounce = setTimeout(() => {
-        const cur = loadEpConfig();
-        if (!cur.waha) cur.waha = {};
-        if (t.matches('[data-waha-field="eminususer"]')) cur.waha.eminususer = t.value.trim();
-        if (t.matches('[data-waha-field="eminuspass"]')) cur.waha.eminuspass = t.value;
-        saveEpConfig(cur);
-      }, 400);
+      const draft = window.__epnCredentialsDraft || {};
+      if (t.matches('[data-waha-field="eminususer"]')) draft.eminususer = t.value.trim();
+      if (t.matches('[data-waha-field="eminuspass"]')) draft.eminuspass = t.value;
+      window.__epnCredentialsDraft = draft;
     }
   }, true);
 
@@ -12304,15 +12301,17 @@ const EP_WA_PREMIUM_CSS = `
 `;
 
 // Helper: restaura valores sin renderizar password en atributo `value`.
+// Prioriza el borrador de sesión (tecleado sin guardar) sobre lo persistido.
 function epWaRestoreCredentials(container) {
   try {
     let saved = {};
     const cur = loadEpConfig();
     saved = cur?.waha || {};
+    const draft = window.__epnCredentialsDraft || null;
     const u = container.querySelector('#ep-wa-eminususer');
     const p = container.querySelector('#ep-wa-eminuspass');
-    if (u && !u.value) u.value = saved.eminususer || '';
-    if (p && !p.value) p.value = saved.eminuspass || '';
+    if (u && !u.value) u.value = (draft && draft.eminususer !== undefined) ? draft.eminususer : (saved.eminususer || '');
+    if (p && !p.value) p.value = (draft && draft.eminuspass !== undefined) ? draft.eminuspass : (saved.eminuspass || '');
   } catch {}
 }
 
@@ -13147,6 +13146,7 @@ function renderEpConfigSections(w){
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
         window.__epnCredentialsEditing = false;
         window.__epnDataDeleting = false;
+        window.__epnCredentialsDraft = null;
         epWaSetSaveFeedback('', '');
         __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -13194,6 +13194,8 @@ function renderEpConfigSections(w){
             window.__epnCodeStep = false;
             window.__epnPendingPhone = '';
             window.__epnCredentialsJustSaved = false;
+            window.__epnCredentialsDraft = null;
+            window.__epnLastAccountResp = null;
             __epnPaint();
             epWaSetSaveFeedback('Datos eliminados', 'ok');
           } else {
@@ -13229,7 +13231,9 @@ function renderEpConfigSections(w){
           const passEl = document.querySelector('[data-waha-field="eminuspass"]');
           cur.waha.eminususer = String(userEl?.value || '').trim();
           cur.waha.eminuspass = String(passEl?.value || ''); // no recortar contraseña; el servidor normaliza
-          saveEpConfig(cur);
+          // Esperar la escritura: el background lee ep_cfg de chrome.storage.local y
+          // no debe recibir el mensaje antes de que las credenciales estén persistidas.
+          await saveEpConfig(cur);
 
           saveBtn.disabled = true;
           saveBtn.dataset.saving = '1';
@@ -13247,6 +13251,7 @@ function renderEpConfigSections(w){
                   } else {
                     window.__epnCredentialsEditing = false;
                     window.__epnCredentialsJustSaved = true;
+                    window.__epnCredentialsDraft = null;
                     epWaSetSaveFeedback('Guardado', 'ok');
                     __epnPaint();
                   }
