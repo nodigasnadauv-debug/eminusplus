@@ -12371,7 +12371,21 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const dataDeleting = window.__epnDataDeleting === true;
   const phoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
   const _acctForPhone = accountResp || window.__epnLastAccountResp || {};
-  const linkedVerified = !!_acctForPhone.linked;
+  // `linked` viene del background; si la respuesta es antigua (sin el campo) e
+  // inferimos sólo con respuestas reales, no con las sintéticas del repintado.
+  const linkedVerified = _acctForPhone.linked === true ||
+    (_acctForPhone.linked === undefined && !_acctForPhone.__synthetic && !!phoneDisplay && (_acctForPhone.step === 'modos' || _acctForPhone.step === 'activo'));
+  const credsSaved = hasSavedCredentials;
+  const credsVerified = credsSaved && linkedVerified;
+  const credsBadge = credentialsEditing
+    ? (credsSaved ? 'Editando' : 'Agregar')
+    : (credsVerified ? '✓ Guardadas' : (credsSaved ? 'Falta verificar' : 'Agregar'));
+  const credsPill = credentialsEditing
+    ? (credsSaved ? 'Editando' : 'Sin guardar')
+    : (credsVerified ? 'Guardadas' : (credsSaved ? 'Pendiente' : 'Sin guardar'));
+  const credsMeta = credentialsEditing
+    ? (credsSaved ? 'Editando credenciales' : 'Aún sin guardar')
+    : (credsVerified ? 'Credenciales protegidas' : (credsSaved ? 'Credenciales guardadas' : 'Aún sin guardar'));
   // Fila del número: siempre visible y editable (agregar si no hay, editar si hay).
   // Cambiar de número exige re-verificar por OTP: el token del relay está atado al número.
   const linkedPhoneHtml = `
@@ -12500,7 +12514,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent); --ep-wa-error:${isDark ? '#fca5a5' : '#b91c1c'};">
         <div class="ep-wa-credentials__head">
           <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
-          <span class="ep-wa-credentials__secure">${credentialsView ? 'Guardadas' : (hasSavedCredentials ? 'Editando' : 'Sin guardar')}</span>
+          <span class="ep-wa-credentials__secure">${credsPill}</span>
         </div>
         ${linkedPhoneHtml}
         <div class="ep-wa-credentials__identity" aria-label="Estado de las credenciales de Eminus">
@@ -12512,9 +12526,9 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           </span>
           <div class="ep-wa-credentials__meta">
             <span>Usuario y contraseña</span>
-            <strong>${credentialsView ? 'Credenciales protegidas' : (hasSavedCredentials ? 'Editando credenciales' : 'Aún sin guardar')}</strong>
+            <strong>${credsMeta}</strong>
           </div>
-          <span class="ep-wa-credentials__badge${credentialsView ? ' is-verified' : ''}" role="status">${credentialsView ? '✓ Guardadas' : (hasSavedCredentials ? 'Editando' : 'Agregar')}</span>
+          <span class="ep-wa-credentials__badge${credsVerified ? ' is-verified' : ''}" role="status">${credsBadge}</span>
         </div>
         ${credentialsView ? `
           <button type="button" id="ep-wa-edit-eminus" class="ep-wa-save ep-wa-credentials__edit" aria-label="Editar credenciales de Eminus" aria-controls="ep-wa-credentials-fields" aria-expanded="false">
@@ -13134,7 +13148,7 @@ function renderEpConfigSections(w){
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
         window.__epnCredentialsEditing = true;
         epWaSetSaveFeedback('', '');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos', __synthetic: true });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(() => document.querySelector('#ep-wa-eminususer')?.focus(), reduceMotion ? 0 : 150);
         return;
@@ -13148,7 +13162,7 @@ function renderEpConfigSections(w){
         window.__epnDataDeleting = false;
         window.__epnCredentialsDraft = null;
         epWaSetSaveFeedback('', '');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos', __synthetic: true });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(() => document.querySelector('#ep-wa-edit-eminus')?.focus(), reduceMotion ? 0 : 150);
         return;
@@ -13159,7 +13173,7 @@ function renderEpConfigSections(w){
         e.preventDefault();
         window.__epnDataDeleting = true;
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos', __synthetic: true });
         setTimeout(() => document.querySelector('#ep-wa-confirm-delete-data')?.focus(), window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160);
         return;
       }
@@ -13169,7 +13183,7 @@ function renderEpConfigSections(w){
         e.preventDefault();
         window.__epnDataDeleting = false;
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos', __synthetic: true });
         return;
       }
 
