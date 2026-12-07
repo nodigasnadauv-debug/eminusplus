@@ -12571,6 +12571,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           <div class="ep-wa-privacy__trust" style="display:flex; flex-wrap:wrap; gap:6px;">
             <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin venta de datos</span>
             <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Sin gestiones por ti</span>
+            <span style="border:1px solid ${isDark ? '#475569' : '#cbd5e1'}; border-radius:999px; padding:3px 8px; color:${isDark ? '#cbd5e1' : '#475569'}; font-size:10px; font-weight:600;">Control total</span>
           </div>
           <details style="font-size:11px; color:${isDark ? '#cbd5e1' : '#475569'}; line-height:1.45;">
             <summary style="cursor:pointer; list-style-position:inside;">Ver condiciones y control</summary>
