@@ -12237,16 +12237,35 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-input-action:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
 .ep-wa-input-action[aria-pressed="true"]{color:var(--ep-wa-accent);border-color:var(--ep-wa-accent);}
 .ep-wa-field-note{margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.45;}
-.ep-wa-save{width:100%;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 14px;border:1px solid var(--ep-wa-accent);border-radius:11px;background:var(--ep-wa-accent);color:#fff;-webkit-text-fill-color:#fff;font:inherit;font-size:13px;font-weight:650;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px rgba(6,182,212,.22);transition:transform 120ms ease-out,filter 120ms ease-out,box-shadow 120ms ease-out;}
+.ep-wa-save{width:100%;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 14px;border:1px solid var(--ep-wa-accent);border-radius:11px;background:var(--ep-wa-accent);color:var(--ep-on-accent,#0f172a);-webkit-text-fill-color:var(--ep-on-accent,#0f172a);font:inherit;font-size:13px;font-weight:650;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px rgba(6,182,212,.22);transition:transform 120ms ease-out,filter 120ms ease-out,box-shadow 120ms ease-out;}
 .ep-wa-save:hover{filter:brightness(1.06);box-shadow:0 10px 24px rgba(6,182,212,.30);}
 .ep-wa-save:active{transform:scale(.98);filter:brightness(.96);}
 .ep-wa-save:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
 .ep-wa-save[disabled]{opacity:.55;cursor:wait;transform:none;filter:none;}
 .ep-wa-save-status{min-height:16px;margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.4;text-align:center;}
-.ep-wa-save-status[data-type="ok"]{color:var(--ep-wa-accent);}
-.ep-wa-save-status[data-type="error"]{color:#f87171;}
+.ep-wa-save-status[data-type="ok"]{color:var(--ep-wa-text);font-weight:600;}
+.ep-wa-save-status[data-type="error"]{color:var(--ep-wa-error,#dc2626);font-weight:600;}
+.ep-wa-linked-phone{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:11px 12px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);color:var(--ep-wa-text);}
+.ep-wa-linked-phone__label{min-width:0;color:var(--ep-wa-muted);font-size:11px;font-weight:600;line-height:1.35;}
+.ep-wa-linked-phone__value{color:var(--ep-wa-text);font-size:12px;font-weight:700;line-height:1.35;letter-spacing:.04em;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ep-wa-credentials--saved{gap:12px;}
+.ep-wa-credentials--saved .ep-wa-credentials__head{align-items:center;}
+.ep-wa-credentials__identity{display:flex;align-items:center;gap:10px;min-width:0;padding:11px 12px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);}
+.ep-wa-credentials__icon{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--ep-wa-border);background:var(--ep-wa-surface-2);color:var(--ep-wa-accent);}
+.ep-wa-credentials__meta{display:flex;flex-direction:column;gap:3px;min-width:0;color:var(--ep-wa-text);font-size:11px;}
+.ep-wa-credentials__meta span{color:var(--ep-wa-muted);font-weight:500;}
+.ep-wa-credentials__meta strong{color:var(--ep-wa-text);font-weight:650;overflow-wrap:anywhere;}
+.ep-wa-credentials__edit{background:var(--ep-wa-accent);}
+.ep-wa-credentials__actions{display:grid;grid-template-columns:1fr;gap:8px;}
+.ep-wa-credentials__actions + .ep-wa-save-status{margin-top:-4px;}
+.ep-wa-credentials__actions:empty{display:none;}
+.ep-wa-credentials__fields{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.ep-wa-credentials__cancel{min-height:42px;background:var(--ep-wa-surface);color:var(--ep-wa-text);-webkit-text-fill-color:var(--ep-wa-text);border:1px solid var(--ep-wa-border);box-shadow:none;}
+.ep-wa-credentials__cancel:hover{filter:none;border-color:var(--ep-wa-accent);background:var(--ep-wa-surface-2);box-shadow:none;}
+.ep-wa-credentials__cancel:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
+@media (max-width:420px){.ep-wa-linked-phone{flex-direction:column;align-items:flex-start;gap:5px;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}}
 @media (prefers-color-scheme:dark){.ep-wa-credentials{--ep-wa-surface:#0b1220;--ep-wa-surface-2:#111c2e;}}
-@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save{transition:none!important;}}
+@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone{transition:none!important;}}
 `;
 
 // Helper: restaura valores sin renderizar password en atributo `value`.
@@ -12299,7 +12318,10 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   // __ep_restoreActive -> renderEpConfigSections -> __epnPaint volvia a pintar
   // aunque nada hubiera cambiado (ese era el "regreso al inicio" en Configuracion >
   // Avisos). La firma cubre paso + telefono + modos: los cambios reales si repintan.
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue)].join('|');
+  const hasSavedCredentials = (!!String(w.eminususer || '').trim() && !!String(w.eminuspass || '')) || !!w.eminusToken || !!window.__epnCredentialsJustSaved;
+  const credentialsEditing = window.__epnCredentialsEditing === true;
+  const credentialsView = !credentialsEditing && hasSavedCredentials;
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing)].join('|');
   const _paintedStep = card.querySelector('.ep-wa-step');
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12381,6 +12403,57 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
       </div>`;
   } else if (step === 'modos') {
     const chipStyle = (active) => `flex:1; padding:14px 12px; border-radius:10px; border:1.5px solid ${active ? accent : (isDark ? '#334155' : '#e2e8f0')}; background:${active ? (isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)') : 'transparent'}; color:${active ? accent : (isDark ? '#cbd5e1' : '#475569')}; font-size:12px; font-weight:600; cursor:pointer; text-align:center; transition:background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;`;
+    const credentialsPanelHtml = `
+      <div class="ep-wa-credentials ${credentialsView ? 'ep-wa-credentials--saved' : 'ep-wa-credentials--editing'}"
+        id="ep-wa-credentials-panel"
+        style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent); --ep-wa-error:${isDark ? '#fca5a5' : '#b91c1c'};">
+        <div class="ep-wa-credentials__head">
+          <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
+          <span class="ep-wa-credentials__secure">${credentialsView ? 'Guardadas' : 'Protegidas'}</span>
+        </div>
+        <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp">
+          <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
+          <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'No disponible'}</strong>
+        </div>
+        ${credentialsView ? `
+          <div class="ep-wa-credentials__identity" aria-label="Credenciales guardadas; contraseña protegida">
+            <span class="ep-wa-credentials__icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+            </span>
+            <div class="ep-wa-credentials__meta">
+              <span>Usuario y contraseña</span>
+              <strong>Credenciales protegidas</strong>
+            </div>
+          </div>
+          <button type="button" id="ep-wa-edit-eminus" class="ep-wa-save ep-wa-credentials__edit" aria-label="Editar credenciales de Eminus" aria-controls="ep-wa-credentials-fields" aria-expanded="false">
+            <span aria-hidden="true">✎</span> Editar credenciales
+          </button>
+          <div id="ep-wa-save-status" class="ep-wa-save-status" role="status" aria-live="polite" data-type="${window.__epnCredentialsJustSaved ? 'ok' : ''}">${window.__epnCredentialsJustSaved ? 'Guardado' : ''}</div>
+        ` : `
+          <div id="ep-wa-credentials-fields" class="ep-wa-credentials__fields">
+            <div class="ep-wa-field ep-wa-field--floating">
+              <input id="ep-wa-eminususer" type="text" class="ep-wa-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder=" " aria-describedby="ep-wa-eminus-note">
+              <label for="ep-wa-eminususer">Usuario / matrícula</label>
+            </div>
+            <div class="ep-wa-field ep-wa-field--floating ep-wa-field--password">
+              <input id="ep-wa-eminuspass" type="password" class="ep-wa-input ep-wa-input--with-action" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" placeholder=" " aria-describedby="ep-wa-eminus-note">
+              <label for="ep-wa-eminuspass">Contraseña</label>
+              <button type="button" id="ep-wa-toggle-pass" class="ep-wa-input-action" aria-pressed="false" aria-controls="ep-wa-eminuspass" aria-label="Mostrar contraseña">Mostrar</button>
+            </div>
+          </div>
+          <div id="ep-wa-eminus-note" class="ep-wa-field-note">Para renovar tu sesión. No se muestra a otros. Los avisos no se activan al guardar.</div>
+          <button type="button" id="ep-wa-save-eminus" class="ep-wa-save" aria-describedby="ep-wa-save-status">
+            <span aria-hidden="true">✓</span> Guardar credenciales
+          </button>
+          <div class="ep-wa-credentials__actions">
+            ${credentialsView ? '' : (hasSavedCredentials ? `<button type="button" id="ep-wa-cancel-edit-eminus" class="ep-wa-save ep-wa-credentials__cancel">Cancelar</button>` : '')}
+          </div>
+          <div id="ep-wa-save-status" class="ep-wa-save-status" role="status" aria-live="polite"></div>
+        `}
+      </div>`;
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <section class="ep-wa-privacy" role="note" aria-labelledby="ep-wa-privacy-heading" style="color:${isDark ? '#f1f5f9' : '#0f172a'}; display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:12px; background:${isDark ? 'rgba(148,163,184,0.07)' : 'rgba(100,116,139,0.05)'}; border:1px solid ${isDark ? '#475569' : '#cbd5e1'};">
@@ -12410,27 +12483,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
             </ul>
           </details>
         </section>
-        <div class="ep-wa-credentials"
-          style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent);">
-          <div class="ep-wa-credentials__head">
-            <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
-            <span class="ep-wa-credentials__secure">Protegidas</span>
-          </div>
-          <div class="ep-wa-field ep-wa-field--floating">
-            <input id="ep-wa-eminususer" type="text" class="ep-wa-input" data-waha-field="eminususer" name="eminususer" autocomplete="username" value="${epWaHtmlEsc(w.eminususer || '')}" placeholder=" " aria-describedby="ep-wa-eminus-note">
-            <label for="ep-wa-eminususer">Usuario / matrícula</label>
-          </div>
-          <div class="ep-wa-field ep-wa-field--floating ep-wa-field--password">
-            <input id="ep-wa-eminuspass" type="password" class="ep-wa-input ep-wa-input--with-action" data-waha-field="eminuspass" name="eminuspass" autocomplete="current-password" placeholder=" " aria-describedby="ep-wa-eminus-note">
-            <label for="ep-wa-eminuspass">Contraseña</label>
-            <button type="button" id="ep-wa-toggle-pass" class="ep-wa-input-action" aria-pressed="false" aria-controls="ep-wa-eminuspass" aria-label="Mostrar contraseña">Mostrar</button>
-          </div>
-          <div id="ep-wa-eminus-note" class="ep-wa-field-note">Para renovar tu sesión. No se muestra a otros.</div>
-          <button type="button" id="ep-wa-save-eminus" class="ep-wa-save" aria-describedby="ep-wa-save-status">
-            <span aria-hidden="true">✓</span> Guardar credenciales
-          </button>
-          <div id="ep-wa-save-status" class="ep-wa-save-status" role="status" aria-live="polite"></div>
-        </div>
+        ${credentialsPanelHtml}
         <div role="group" aria-label="Tipos de avisos" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
           <button type="button" class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
@@ -12472,7 +12525,12 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
 
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
-        <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">✓ Avisos activos</span>
+        <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">${(onNew || onDue) ? '✓ Avisos activos' : 'Credenciales guardadas'}</span>
+        <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp"
+          style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'};">
+          <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
+          <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'No disponible'}</strong>
+        </div>
         <div style="display:flex; gap:10px; margin-top:4px;">
           <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
@@ -12488,6 +12546,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
         <!-- Lista de recordatorios guardados -->
         ${remindersHtml}
 
+        <button type="button" class="ep-wa-save" id="ep-wa-edit-eminus" aria-label="Editar credenciales de Eminus" style="--ep-wa-accent:var(--ep-accent);"><span aria-hidden="true">✎</span> Editar credenciales</button>
         <button class="ep-config-btn" id="ep-wa-unregister" style="${ghostBtnStyle}">Desactivar</button>
         <button class="ep-config-btn" id="ep-wa-change-phone" style="${ghostBtnStyle}">Cambiar número</button>
       </div>`;
@@ -12892,6 +12951,30 @@ function renderEpConfigSections(w){
       const t = e.target;
       if (!t || !t.closest) return;
 
+      const editBtn = t.closest('#ep-wa-edit-eminus');
+      if (editBtn) {
+        e.preventDefault();
+        const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+        window.__epnCredentialsEditing = true;
+        epWaSetSaveFeedback('', '');
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), { ok: true, step: 'modos' });
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(() => document.querySelector('#ep-wa-eminususer')?.focus(), reduceMotion ? 0 : 150);
+        return;
+      }
+
+      const cancelBtn = t.closest('#ep-wa-cancel-edit-eminus');
+      if (cancelBtn) {
+        e.preventDefault();
+        const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+        window.__epnCredentialsEditing = false;
+        epWaSetSaveFeedback('', '');
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), { ok: true, step: 'modos' });
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(() => document.querySelector('#ep-wa-edit-eminus')?.focus(), reduceMotion ? 0 : 150);
+        return;
+      }
+
       const togglePass = t.closest('#ep-wa-toggle-pass');
       if (togglePass) {
         e.preventDefault();
@@ -12932,7 +13015,10 @@ function renderEpConfigSections(w){
                   if (chrome.runtime.lastError || !resp?.ok) {
                     epWaSetSaveFeedback(err || 'Guardado localmente; no se pudo sincronizar', 'error');
                   } else {
+                    window.__epnCredentialsEditing = false;
+                    window.__epnCredentialsJustSaved = true;
                     epWaSetSaveFeedback('Guardado', 'ok');
+                    __epnPaint();
                   }
                   try { navigator.vibrate?.(10); } catch {}
                   resolve();

@@ -84,6 +84,7 @@ const flowIds = [
   'ep-wa-register-account', 'ep-wa-unregister',
   'ep-notif-wa-status', 'ep-wa-account-status',
   'ep-wa-step-card',
+  'ep-wa-save-eminus', 'ep-wa-edit-eminus', 'ep-wa-cancel-edit-eminus',
   'ep-wa-otp' // input del código
   // input del teléfono usa data-waha-field="phone", no id fijo
 ];

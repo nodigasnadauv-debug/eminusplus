@@ -363,6 +363,39 @@ else gap('epnCollectAccountPayload credentialsOnly NO aísla credenciales');
 if (bg.includes('epnPushAccount({ credentialsOnly: true })')) pass('epWaSaveCredentials llama epnPushAccount credentialsOnly');
 else gap('epWaSaveCredentials NO llama epnPushAccount credentialsOnly');
 
+// Guardar credenciales: vista saved → editing premium; no activa avisos.
+for (const s of [
+  'ep-wa-credentials--saved',
+  'ep-wa-credentials--editing',
+  'ep-wa-edit-eminus',
+  'ep-wa-cancel-edit-eminus',
+  'ep-wa-linked-phone',
+  'Número vinculado por WhatsApp',
+  'Editar credenciales',
+  '__epnCredentialsEditing',
+  '__epnCredentialsJustSaved',
+  'var(--ep-on-accent',
+  'prefers-reduced-motion',
+  'focus-visible'
+]) {
+  if (main.includes(s)) pass(`Credenciales saved/editing incluye: "${s}"`);
+  else gap(`Credenciales saved/editing NO incluye: "${s}"`);
+}
+if (main.includes("(onNew || onDue) ? '✓ Avisos activos' : 'Credenciales guardadas'")) pass('Avisos activos sólo si onNew/onDue; credenciales guardadas no implican avisos');
+else gap('Avisos activos no está condicionado por onNew/onDue');
+if (!/id="ep-wa-eminuspass"[^>]*value\s*=/.test(main)) pass('Contraseña Eminus no renderiza value');
+else gap('Contraseña Eminus renderiza value');
+if (bg.includes('const notificationsEnabled = onNew || onDue;') && bg.includes('else if (!notificationsEnabled)')) pass('epWaAccountStatus separa credenciales guardadas de avisos activos');
+else gap('epWaAccountStatus no separa credenciales guardadas de avisos activos');
+const saveCredentialsBlock = main.slice(
+  main.indexOf("const saveBtn = t.closest('#ep-wa-save-eminus');"),
+  main.indexOf("}, true);", main.indexOf("const saveBtn = t.closest('#ep-wa-save-eminus');"))
+);
+for (const forbidden of ['cur.waha.onNew = true', 'cur.waha.onDue = true', 'cur.waha.onNew=true', 'cur.waha.onDue=true', "action: 'epWaRegisterAccount'"]) {
+  if (!saveCredentialsBlock.includes(forbidden)) pass(`Guardar credenciales no contiene: ${forbidden}`);
+  else gap(`Guardar credenciales contiene acción/asignación no permitida: ${forbidden}`);
+}
+
 // 13. I03 — worker.js NO fetchea 'eminus.uv.mx' (cero ocurrencias; ignora /api/miuv/)
 // Contar fetch a eminus.uv.mx que NO estén en comentarios y NO sean /api/miuv/
 const fetchEminusRegex = /fetch\(["']https?:\/\/eminus\.uv\.mx[^"')]*["']/g;

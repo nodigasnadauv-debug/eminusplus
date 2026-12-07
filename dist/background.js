@@ -1671,12 +1671,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const phoneValid = !!phone;
         const onNew = !!cfg?.waha?.onNew;
         const onDue = !!cfg?.waha?.onDue;
+        const notificationsEnabled = onNew || onDue;
         let last = null;
         try { const lr = await chrome.storage.local.get(['ep_waha_last_v1']); last = lr?.ep_waha_last_v1; } catch {}
         let step = 'start';
         if (!phoneValid) step = 'start';
         else if (!hasRelayToken) { step = 'code'; if (!hasEminusToken) return sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last, error: 'no_session', code: 'no_session' }); }
         else if (!registered) step = 'modos';
+        else if (!notificationsEnabled) step = 'modos'; // credenciales guardadas NO significan avisos activos
         else step = 'activo';
         sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last });
       } catch (e) { sendResponse({ ok: false, step: 'start', phone: null, mods: { onNew: false, onDue: false }, last: null, error: String(e) }); }
