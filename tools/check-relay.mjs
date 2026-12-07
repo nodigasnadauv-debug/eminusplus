@@ -397,6 +397,14 @@ for (const s of ['ep-wa-edit-phone', 'ep-wa-cancel-phone', 'ep-wa-phone-inline',
 }
 if (main.includes("case 'ep-wa-cancel-phone'") && main.includes('__epnPhoneBeforeEdit')) pass('Cancelar edición restaura el número anterior');
 else gap('Cancelar edición NO restaura el número anterior');
+for (const s of ['ep-wa-remove-phone', 'ep-wa-confirm-remove-phone', 'ep-wa-cancel-remove-phone', 'ep-wa-phone-remove', 'epWaUnlinkPhone', '✓ Verificado', 'Sin verificar']) {
+  if (main.includes(s)) pass(`Estado verificado/quitar número incluye: "${s}"`);
+  else gap(`Estado verificado/quitar número NO incluye: "${s}"`);
+}
+if (bg.includes("message.action === 'epWaUnlinkPhone'") && bg.includes('await epnWahaTokenClear()')) pass('Quitar número desregistra cuenta y limpia token');
+else gap('Quitar número NO desregistra cuenta/limpia token');
+if (bg.includes('linked: hasRelayToken')) pass('Estado de cuenta expone linked (badge Verificado)');
+else gap('Estado de cuenta NO expone linked');
 if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
 else gap('Verificación OTP NO usa el número al que se envió el código');
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {

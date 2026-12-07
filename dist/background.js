@@ -1654,6 +1654,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
+  // Quitar número vinculado: desregistra la cuenta Y limpia el token del relay,
+  // para que el número deje de estar vinculado (no sólo se apaguen avisos).
+  if (message.action === 'epWaUnlinkPhone') {
+    (async () => {
+      try {
+        const tok = await epnWahaTokenGet();
+        if (!tok || !tok.token) {
+          return sendResponse({ ok: true, alreadyUnlinked: true });
+        }
+        const res = await epnUnregisterAccount();
+        if (!res.ok) return sendResponse({ ok: false, error: res.error || res.json?.error || 'No se pudo quitar el número' });
+        await epnWahaTokenClear();
+        try { await chrome.storage.local.remove(['ep_waha_account_v1', 'ep_waha_last_v1']); } catch {}
+        sendResponse({ ok: true });
+      } catch (e) { sendResponse({ ok: false, error: String(e) }); }
+    })();
+    return true;
+  }
   // Estado de registro de cuenta (S05/U03) — devuelve step enum para UI
   if (message.action === 'epWaAccountStatus') {
     (async () => {
@@ -1680,7 +1698,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         else if (!registered) step = 'modos';
         else if (!notificationsEnabled) step = 'modos'; // credenciales guardadas NO significan avisos activos
         else step = 'activo';
-        sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last });
+        sendResponse({ ok: true, step, phone, mods: { onNew, onDue }, last, linked: hasRelayToken });
       } catch (e) { sendResponse({ ok: false, step: 'start', phone: null, mods: { onNew: false, onDue: false }, last: null, error: String(e) }); }
     })();
     return true;
