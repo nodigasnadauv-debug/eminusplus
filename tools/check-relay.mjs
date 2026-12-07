@@ -404,6 +404,10 @@ if (bg.includes("message.action === 'epWaUnlinkPhone'") && bg.includes('await ep
 else gap('Quitar número NO desregistra cuenta/limpia token');
 if (bg.includes('linked: hasRelayToken')) pass('Estado de cuenta expone linked (badge Verificado)');
 else gap('Estado de cuenta NO expone linked');
+if (bg.includes("changes['ep_notif_tasks_v1']")) pass('Campanita por tarea dispara la subida al relay');
+else gap('Campanita por tarea NO dispara la subida al relay');
+if (bg.includes('thresholdHours: h') && bg.includes('EPN_VALID_THRESHOLDS')) pass('Reminders del payload respetan los umbrales configurados');
+else gap('Reminders del payload NO respetan los umbrales configurados');
 for (const s of ['ep-wa-delete-data', 'ep-wa-confirm-delete-data', 'ep-wa-cancel-delete-data', 'epWaDeleteData', '__epnManageOpen']) {
   if (main.includes(s)) pass(`Eliminar datos / edición persistente incluye: "${s}"`);
   else gap(`Eliminar datos / edición persistente NO incluye: "${s}"`);

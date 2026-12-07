@@ -2016,17 +2016,20 @@ async function epnCollectAccountPayload(phone, options = {}) {
   const onNew = !!(settings?.waha?.onNew);
   const onDue = !!(settings?.waha?.onDue);
 
-  // Reminders desde ep_notif_tasks_v1: cada campana activa -> {idActividad, thresholdHours: 24, mode: 'due'}
+  // Reminders desde ep_notif_tasks_v1: cada campana activa se registra por cada
+  // umbral configurado (24 · 6 · 1 h por defecto), igual que promete la UI.
   let reminders = [];
   try {
     const r = await chrome.storage.local.get(['ep_notif_tasks_v1']);
     const tasksMap = r && r.ep_notif_tasks_v1;
     if (tasksMap && typeof tasksMap === 'object' && !Array.isArray(tasksMap)) {
-      reminders = Object.keys(tasksMap).map(id => ({
-        idActividad: id,
-        thresholdHours: 24,
-        mode: 'due'
-      }));
+      const ths = (Array.isArray(settings?.thresholds) && settings.thresholds.length)
+        ? settings.thresholds.map(Number).filter(h => EPN_VALID_THRESHOLDS.includes(h))
+        : [];
+      const hours = ths.length ? [...new Set(ths)] : [24];
+      reminders = Object.keys(tasksMap).flatMap(id =>
+        hours.map(h => ({ idActividad: id, thresholdHours: h, mode: 'due' }))
+      );
     }
   } catch {}
 
@@ -2726,6 +2729,9 @@ try {
     if (area !== 'local') return;
     let pushOptions = null;
     if (changes['ep_eminus_token']) pushOptions = {};
+    // La campanita por tarea cambia ep_notif_tasks_v1: forma parte del payload de
+    // cuenta (reminders), así que también debe subirse al relay.
+    if (changes['ep_notif_tasks_v1']) pushOptions = {};
     if (changes['ep_cfg']) {
       const oldValue = changes['ep_cfg'].oldValue || {};
       const newValue = changes['ep_cfg'].newValue || {};
