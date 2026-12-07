@@ -12372,6 +12372,14 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <div style="font-size:13px; font-weight:600; color:#0f172a; text-align:center;">¿Qué quieres recibir?</div>
+        <div role="note" style="display:flex; flex-direction:column; gap:4px; padding:10px 12px; border-radius:10px; background:${isDark ? 'rgba(148,163,184,0.08)' : 'rgba(100,116,139,0.06)'}; border:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
+          <div style="font-size:11px; font-weight:600;">Aviso tranquilo</div>
+          <div style="font-size:11px; color:${muted}; line-height:1.45;">
+            Eminus Plus solo informa. No modifica ni entrega tareas por ti; no vendemos tus datos.
+            Con tu permiso, usa tus credenciales de Eminus para renovar la sesión y consultar pendientes; usa tu número, toggles, actividades con campana y recordatorios para enviarte avisos.
+            Confirma la fecha original en Eminus o con tu recordatorio. Puedes apagar avisos, borrar recordatorios o desregistrar tu número.
+          </div>
+        </div>
         <div style="display:flex; flex-direction:column; gap:8px; padding-bottom:4px; border-bottom:1px solid ${isDark ? '#334155' : '#e2e8f0'};">
           <div style="font-size:12px; font-weight:600;">Tu cuenta de Eminus</div>
           <label style="font-size:11px; color:${muted};">Usuario / matrícula</label>

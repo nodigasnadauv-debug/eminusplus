@@ -237,6 +237,12 @@ const newTemplateStrings = [
   '⏰ Vence:',
   '📘 ',
   '_Mensaje automático de Eminus Plus_',
+  '*Aviso tranquilo*',
+  'Eminus Plus solo informa',
+  'No modifica ni entrega tareas por ti',
+  'No vendemos tus datos',
+  'Confirma la fecha original',
+  'Apaga o borra avisos',
 ];
 for (const s of newTemplateStrings) {
   if (worker.includes(s)) pass(`worker.js contiene string de plantilla nueva: "${s}"`);
