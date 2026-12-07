@@ -385,6 +385,10 @@ if (main.includes("(onNew || onDue) ? '✓ Avisos activos' : 'Credenciales guard
 else gap('Avisos activos no está condicionado por onNew/onDue');
 if (!/id="ep-wa-eminuspass"[^>]*value\s*=/.test(main)) pass('Contraseña Eminus no renderiza value');
 else gap('Contraseña Eminus renderiza value');
+if (main.includes('function epWaPhoneDisplay(') && main.includes('accountResp?.phone')) pass('Número vinculado usa accountResp.phone como fallback');
+else gap('Número vinculado NO usa accountResp.phone como fallback');
+if (main.includes('digits.slice(-10)')) pass('Número vinculado formatea últimos 10 dígitos (sin lada 52/521)');
+else gap('Número vinculado no normaliza lada 52/521');
 if (bg.includes('const notificationsEnabled = onNew || onDue;') && bg.includes('else if (!notificationsEnabled)')) pass('epWaAccountStatus separa credenciales guardadas de avisos activos');
 else gap('epWaAccountStatus no separa credenciales guardadas de avisos activos');
 const saveCredentialsBlock = main.slice(

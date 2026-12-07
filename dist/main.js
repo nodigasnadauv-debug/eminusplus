@@ -12281,6 +12281,14 @@ function epWaRestoreCredentials(container) {
   } catch {}
 }
 
+// Helper: número visible para la UI. Acepta 10 dígitos locales o el formato
+// canónico del relay (52/521 + 10 dígitos) y muestra sólo los últimos 10.
+function epWaPhoneDisplay(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 10) return '';
+  return digits.slice(-10).replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3');
+}
+
 // Helper: determina el paso actual según cfg + estado de cuenta (respuesta epWaAccountStatus)
 function __epnGetStep(cfg, accountResp) {
   // 1) Respuesta válida del background con step ya calculado → úsalo directo
@@ -12307,8 +12315,10 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const errorColor = '#ef4444';
   const okColor = accent;
   const w = cfg.waha || {};
-  const phone = w.phone || '';
-  const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+  // El número vinculado vive en el token del relay (accountResp.phone); cfg.waha.phone
+  // es sólo cache local.
+  const phone = String(w.phone || accountResp?.phone || '');
+  const phoneDisplay = epWaPhoneDisplay(phone);
   const onNew = !!w.onNew;
   const onDue = !!w.onDue;
 
@@ -12588,6 +12598,7 @@ function __epnPaint() {
   try {
     chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
       void chrome.runtime.lastError;
+      window.__epnLastAccountResp = resp;
       const step = __epnGetStep(c2, resp);
       __epnPaintStep(ntfSec, step, c2, resp);
     });
@@ -12617,7 +12628,7 @@ function __epWaHandleClick(btn, id) {
   const cfg = loadEpConfig();
   const w = cfg.waha || {};
   const phone = w.phone || '';
-  const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+  const phoneDisplay = epWaPhoneDisplay(phone);
   const isDark = !!cfg.dark;
   const accent = 'var(--ep-accent)';
   const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
@@ -12822,7 +12833,7 @@ function __epWaHandleChipClick(chip, mode) {
 
     // Actualizar resumen local inmediatamente
     const phone = cur.waha.phone || '';
-    const phoneDisplay = phone ? phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') : '';
+    const phoneDisplay = epWaPhoneDisplay(phone);
     const onNew = !!cur.waha.onNew;
     const onDue = !!cur.waha.onDue;
     const parts = [];
@@ -12957,7 +12968,7 @@ function renderEpConfigSections(w){
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
         window.__epnCredentialsEditing = true;
         epWaSetSaveFeedback('', '');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(() => document.querySelector('#ep-wa-eminususer')?.focus(), reduceMotion ? 0 : 150);
         return;
@@ -12969,7 +12980,7 @@ function renderEpConfigSections(w){
         const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
         window.__epnCredentialsEditing = false;
         epWaSetSaveFeedback('', '');
-        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), { ok: true, step: 'modos' });
+        __epnPaintStep(ntfSec, 'modos', loadEpConfig(), window.__epnLastAccountResp || { ok: true, step: 'modos' });
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(() => document.querySelector('#ep-wa-edit-eminus')?.focus(), reduceMotion ? 0 : 150);
         return;
