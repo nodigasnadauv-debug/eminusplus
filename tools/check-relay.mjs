@@ -247,6 +247,8 @@ for (const s of newTemplateStrings) {
   if (worker.includes(s)) pass(`worker.js contiene string de plantilla nueva: "${s}"`);
   else gap(`worker.js NO contiene string de plantilla nueva: "${s}" (T01 en vuelo)`);
 }
+if (/for \(const rem of reminders\)[\s\S]{0,2500}?estadoEntrega/.test(worker)) pass('Recordatorios no avisan tareas ya entregadas');
+else gap('Recordatorios NO descuentan tareas entregadas');
 
 // 8. worker.js NO usa el formato viejo en /api/wa/send
 const oldFormatPatterns = ['• {titulo}', '— {curso} — vence {vence}'];

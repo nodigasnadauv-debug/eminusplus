@@ -732,6 +732,9 @@ export default {
                   if (act.idActividad !== idActividad && act.id !== idActividad) continue;
                   const fechaTermino = act.fechaTermino || act.fechaEntrega || act.dueDate || '';
                   if (!fechaTermino) continue;
+                  // Si ya la entregaste, no tiene sentido recordártela.
+                  const estadoEntrega = act.estadoEntrega || act.status || '';
+                  if (estadoEntrega && estadoEntrega !== 'Pendiente' && estadoEntrega !== 'pendiente') continue;
                   const dueMs = Date.parse(fechaTermino);
                   if (isNaN(dueMs) || dueMs <= now) continue;
                   const diffHours = (dueMs - now) / 3600000;
