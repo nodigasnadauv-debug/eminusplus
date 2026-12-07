@@ -22069,5 +22069,3 @@ if(location.pathname.includes('/page/course/list')){
   const schedule = () => { try { if (_t) clearTimeout(_t); _t = setTimeout(flush, 800); } catch {} };
   try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
 })();
-
-
