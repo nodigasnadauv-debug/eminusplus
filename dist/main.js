@@ -12245,18 +12245,26 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-save-status{min-height:16px;margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.4;text-align:center;}
 .ep-wa-save-status[data-type="ok"]{color:var(--ep-wa-text);font-weight:600;}
 .ep-wa-save-status[data-type="error"]{color:var(--ep-wa-error,#dc2626);font-weight:600;}
-.ep-wa-linked-phone{box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;padding:11px 12px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);color:var(--ep-wa-text);}
-.ep-wa-linked-phone__row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;flex-wrap:wrap;}
-.ep-wa-linked-phone__badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ep-wa-border);border-radius:999px;padding:3px 8px;color:#475569;background:var(--ep-wa-surface-2);font-size:10px;font-weight:650;line-height:1;white-space:nowrap;}
-.ep-wa-linked-phone__badge.is-verified{border-color:rgba(4,120,87,.45);color:#065f46;background:rgba(16,185,129,.12);}
+.ep-wa-linked-phone{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--ep-wa-border);border-radius:14px;background:var(--ep-wa-surface);color:var(--ep-wa-text);}
+.ep-wa-linked-phone *{box-sizing:border-box;}
+.ep-wa-linked-phone__head{display:flex;align-items:center;gap:10px;min-width:0;}
+.ep-wa-linked-phone__icon{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--ep-wa-border);background:var(--ep-wa-surface-2);color:var(--ep-wa-accent);}
+.ep-wa-linked-phone__meta{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
+.ep-wa-linked-phone__label{color:var(--ep-wa-muted);font-size:11px;font-weight:600;line-height:1.3;}
+.ep-wa-linked-phone__value-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
+.ep-wa-linked-phone__value{color:var(--ep-wa-text);font-size:15px;font-weight:700;line-height:1.25;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ep-wa-linked-phone__badge{font-size:10px;font-weight:650;line-height:1;color:#475569;white-space:nowrap;}
+.ep-wa-linked-phone__badge.is-verified{color:#065f46;}
 .ep-dark .ep-wa-linked-phone__badge{color:#94a3b8;}
-.ep-dark .ep-wa-linked-phone__badge.is-verified{border-color:rgba(52,211,153,.45);color:#6ee7b7;background:rgba(16,185,129,.14);}
-.ep-wa-linked-phone__actions{display:flex;gap:8px;}
-.ep-wa-linked-phone__actions .ep-wa-linked-phone__edit{flex:1;}
-.ep-wa-linked-phone__remove{border-color:rgba(185,28,28,.4);color:#b91c1c;}
-.ep-wa-linked-phone__remove:hover{border-color:#b91c1c;color:#b91c1c;background:rgba(185,28,28,.08);}
-.ep-dark .ep-wa-linked-phone__remove{color:#f87171;border-color:rgba(248,113,113,.4);}
-.ep-dark .ep-wa-linked-phone__remove:hover{border-color:#f87171;color:#f87171;background:rgba(248,113,113,.10);}
+.ep-dark .ep-wa-linked-phone__badge.is-verified{color:#6ee7b7;}
+.ep-wa-linked-phone__actions{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--ep-wa-border);}
+.ep-wa-linked-phone__edit{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 12px;border:1px solid var(--ep-wa-border);border-radius:10px;background:var(--ep-wa-surface-2);color:var(--ep-wa-text);font:inherit;font-size:12px;font-weight:650;cursor:pointer;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out,transform 120ms ease-out;}
+.ep-wa-linked-phone__edit:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);}
+.ep-wa-linked-phone__edit:active{transform:scale(.98);}
+.ep-wa-linked-phone__edit:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
+.ep-wa-linked-phone__remove{min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ep-wa-error,#b91c1c);font:inherit;font-size:12px;font-weight:650;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out;}
+.ep-wa-linked-phone__remove:hover{border-color:var(--ep-wa-error,#b91c1c);background:rgba(185,28,28,.08);}
+.ep-wa-linked-phone__remove:focus-visible{outline:2px solid var(--ep-wa-error,#b91c1c);outline-offset:2px;}
 .ep-wa-phone-remove__question{color:var(--ep-wa-text);font-size:11px;line-height:1.45;}
 .ep-wa-save--danger{background:#b91c1c;border-color:#b91c1c;color:#fff;-webkit-text-fill-color:#fff;box-shadow:0 8px 18px rgba(185,28,28,.22);}
 .ep-wa-save--danger:hover{filter:brightness(1.08);box-shadow:0 10px 24px rgba(185,28,28,.30);}
@@ -12264,7 +12272,8 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-linked-phone__edit{flex:0 0 auto;min-height:32px;padding:5px 10px;border:1px solid var(--ep-wa-border);border-radius:8px;background:var(--ep-wa-surface-2);color:var(--ep-wa-text);font:inherit;font-size:11px;font-weight:650;cursor:pointer;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out;}
 .ep-wa-linked-phone__edit:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);}
 .ep-wa-linked-phone__edit:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
-.ep-wa-phone-edit{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.ep-wa-phone-edit{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;border-top:1px solid var(--ep-wa-border);}
+.ep-wa-phone-edit__hint{color:var(--ep-wa-muted);font-size:11px;line-height:1.45;}
 .ep-wa-phone-edit__actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .ep-wa-linked-phone__label{min-width:0;color:var(--ep-wa-muted);font-size:11px;font-weight:600;line-height:1.35;}
 .ep-wa-linked-phone__value{color:var(--ep-wa-text);font-size:12px;font-weight:700;line-height:1.35;letter-spacing:.04em;font-variant-numeric:tabular-nums;white-space:nowrap;}
@@ -12283,7 +12292,7 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-credentials__cancel{min-height:42px;background:var(--ep-wa-surface);color:var(--ep-wa-text);-webkit-text-fill-color:var(--ep-wa-text);border:1px solid var(--ep-wa-border);box-shadow:none;}
 .ep-wa-credentials__cancel:hover{filter:none;border-color:var(--ep-wa-accent);background:var(--ep-wa-surface-2);box-shadow:none;}
 .ep-wa-credentials__cancel:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
-@media (max-width:420px){.ep-wa-linked-phone__row{flex-wrap:wrap;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}}
+@media (max-width:420px){.ep-wa-linked-phone__value-row{flex-wrap:wrap;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}.ep-wa-linked-phone__actions{flex-wrap:wrap;}.ep-wa-linked-phone__remove{flex:1;}}
 @media (prefers-color-scheme:dark){.ep-wa-credentials{--ep-wa-surface:#0b1220;--ep-wa-surface-2:#111c2e;}}
 @media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone,.ep-wa-linked-phone__edit{transition:none!important;}}
 `;
@@ -12361,11 +12370,20 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   // Cambiar de número exige re-verificar por OTP: el token del relay está atado al número.
   const linkedPhoneHtml = `
     <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp"
-      style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'};">
-      <div class="ep-wa-linked-phone__row">
-        <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
-        <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'Sin número'}</strong>
-        ${phoneDisplay ? `<span class="ep-wa-linked-phone__badge${linkedVerified ? ' is-verified' : ''}" role="status">${linkedVerified ? '✓ Verificado' : 'Sin verificar'}</span>` : ''}
+      style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-surface-2:${isDark ? '#111c2e' : '#f8fafc'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'}; --ep-wa-accent:var(--ep-accent); --ep-wa-error:${isDark ? '#f87171' : '#b91c1c'};">
+      <div class="ep-wa-linked-phone__head">
+        <span class="ep-wa-linked-phone__icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          </svg>
+        </span>
+        <div class="ep-wa-linked-phone__meta">
+          <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
+          <span class="ep-wa-linked-phone__value-row">
+            <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'Sin número'}</strong>
+            ${phoneDisplay ? `<span class="ep-wa-linked-phone__badge${linkedVerified ? ' is-verified' : ''}" role="status">${linkedVerified ? '✓ Verificado' : 'Sin verificar'}</span>` : ''}
+          </span>
+        </div>
       </div>
       ${phoneRemoving && phoneDisplay ? `
         <div id="ep-wa-phone-remove" class="ep-wa-phone-edit ep-wa-phone-remove">
@@ -12376,6 +12394,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           </div>
         </div>` : phoneEditing ? `
         <div id="ep-wa-phone-edit" class="ep-wa-phone-edit">
+          <div class="ep-wa-phone-edit__hint">Te enviaremos un código por WhatsApp para confirmar el número.</div>
           <input id="ep-wa-phone-inline" type="tel" class="ep-wa-input" data-waha-field="phone" value="${epWaHtmlEsc(phoneDigits)}" placeholder="5512345678" maxlength="10" inputmode="numeric" spellcheck="false" autocomplete="tel-national" aria-label="Número de WhatsApp de 10 dígitos">
           <div class="ep-wa-phone-edit__actions">
             <button type="button" id="ep-wa-enroll" class="ep-wa-save">Enviar código</button>
@@ -12383,8 +12402,11 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           </div>
         </div>` : `
         <div class="ep-wa-linked-phone__actions">
-          <button type="button" id="ep-wa-edit-phone" class="ep-wa-linked-phone__edit" aria-expanded="false" aria-controls="ep-wa-phone-edit" aria-label="${phoneDisplay ? 'Editar' : 'Agregar'} número de WhatsApp">${phoneDisplay ? 'Editar' : 'Agregar'}</button>
-          ${phoneDisplay ? `<button type="button" id="ep-wa-remove-phone" class="ep-wa-linked-phone__edit ep-wa-linked-phone__remove" aria-label="Quitar número de WhatsApp">Quitar</button>` : ''}
+          <button type="button" id="ep-wa-edit-phone" class="ep-wa-linked-phone__edit" aria-expanded="false" aria-controls="ep-wa-phone-edit" aria-label="${phoneDisplay ? 'Editar' : 'Agregar'} número de WhatsApp">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
+            ${phoneDisplay ? 'Editar' : 'Agregar'}
+          </button>
+          ${phoneDisplay ? `<button type="button" id="ep-wa-remove-phone" class="ep-wa-linked-phone__remove" aria-label="Quitar número de WhatsApp">Quitar</button>` : ''}
         </div>`}
     </div>`;
   const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing), String(phoneRemoving), String(linkedVerified)].join('|');
