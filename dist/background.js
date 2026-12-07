@@ -1773,8 +1773,22 @@ function epnSanitizePhone(p) {
   return '';
 }
 
+// FEATURE LEGAL-UX — aviso tranquilo + transparencia también en modo WAHA directo.
+const EP_WA_DISCLOSURE = [
+  '*Aviso tranquilo*',
+  'Eminus Plus solo informa. No modifica ni entrega tareas por ti. No vendemos tus datos; los usamos para enviarte avisos. Confirma la fecha original en Eminus o con tu recordatorio. Apaga o borra avisos en la extensión.'
+].join('\n');
+
+function epnAddWaDisclosure(text) {
+  const base = String(text || '').trim();
+  if (!base) return EP_WA_DISCLOSURE;
+  if (base.includes('*Aviso tranquilo*')) return base;
+  return base + '\n\n' + EP_WA_DISCLOSURE;
+}
+
 async function epnSendWaha(text, waha) {
   if (!waha || !waha.enabled || !waha.key || !waha.url || !waha.session) return { skipped: true };
+  text = epnAddWaDisclosure(text);
   const phone = epnSanitizePhone(waha.phone);
   if (!phone) return { skipped: true };
 
