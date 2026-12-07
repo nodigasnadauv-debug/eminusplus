@@ -12923,11 +12923,11 @@ function renderEpConfigSections(w){
           epWaSetSaveFeedback('Guardando…', '');
 
           try {
-            // `epnPushAccount` lee ep_cfg fresco, incluyendo eminususer/eminuspass,
-            // onNew/onDue, recordatorios, schedule, número. Merge server-side no borra.
+            // `epnPushAccount({credentialsOnly:true})` sólo actualiza eminususer/eminuspass.
+            // NO toca onNew/onDue, recordatorios, schedule ni otros ajustes; merge server-side no borra.
             await new Promise((resolve) => {
               try {
-                chrome.runtime.sendMessage({ action: 'epWaRegisterAccount' }, (resp) => {
+                chrome.runtime.sendMessage({ action: 'epWaSaveCredentials' }, (resp) => {
                   const err = chrome.runtime.lastError?.message || resp?.error || resp?.json?.error || '';
                   if (chrome.runtime.lastError || !resp?.ok) {
                     epWaSetSaveFeedback(err || 'Guardado localmente; no se pudo sincronizar', 'error');
@@ -17719,10 +17719,43 @@ function __ep_fac_paint(card, profName, profImg, facNom, roleText, dbg) {
   if (!div) { div = document.createElement('div'); div.className = 'ep-prof'; card.appendChild(div); }
   let dispName = profName;
   try { if (profName && profName !== 'Facilitador') dispName = __ep_fac_displayName(profName, facNom); } catch {}
-  div.dataset.epGeneric = (profName === 'Facilitador') ? '1' : '';
+  const epGenericRaw = (profName === 'Facilitador') ? '1' : '';
   try { if (dbg) div.title = dbg; } catch {}
   const rt = String(roleText || 'Facilitador');
-  div.innerHTML = `<img class="ep-prof-img" loading="lazy" decoding="async" src="${profImg}" alt="${profName}" onerror="if(!this.dataset.epFb){this.dataset.epFb='1';this.src='https://eminus.uv.mx/eminusapi/profiles/usuario_generico.svg';}else{this.style.display='none';}"><div class="ep-prof-info"><span class="ep-prof-name">${dispName}</span><span class="ep-prof-role${rt.indexOf('@') >= 0 ? ' is-email' : ''}">${rt}</span></div>`;
+  const rtEmail = rt.indexOf('@') >= 0;
+  const GENERIC_IMG = 'https://eminus.uv.mx/eminusapi/profiles/usuario_generico.svg';
+  let incomingSrc = String(profImg || '');
+  if (!incomingSrc) incomingSrc = GENERIC_IMG;
+  let img = null, nameEl = null, roleEl = null;
+  try { img = div.querySelector('.ep-prof-img'); } catch {}
+  try { nameEl = div.querySelector('.ep-prof-name'); } catch {}
+  try { roleEl = div.querySelector('.ep-prof-role'); } catch {}
+  if (!img || !nameEl || !roleEl) {
+    // Estructura ausente (primera pintura o reset externo): construir UNA vez.
+    div.innerHTML = `<img class="ep-prof-img" loading="lazy" decoding="async" src="${incomingSrc}" alt="${profName}" onerror="if(!this.dataset.epFb){this.dataset.epFb='1';this.src='https://eminus.uv.mx/eminusapi/profiles/usuario_generico.svg';}else{this.style.display='none';}"><div class="ep-prof-info"><span class="ep-prof-name">${dispName}</span><span class="ep-prof-role${rtEmail ? ' is-email' : ''}">${rt}</span></div>`;
+    try { div.dataset.epGeneric = epGenericRaw; } catch {}
+    return div;
+  }
+  // FIX parpadeo: NO recrear <img>; actualizar SOLO lo que cambió. Una re-pintura
+  // con el placeholder genérico no reemplaza una foto real ya visible; si el src
+  // no cambió, no se toca el DOM (cada re-set recarga/re-renderiza y parpadea).
+  let curSrc = '';
+  try { curSrc = img.getAttribute('src') || ''; } catch {}
+  const _isGeneric = s => { const t = String(s || ''); return t === GENERIC_IMG || /usuario_generico\.svg$/i.test(t); };
+  const incomingGeneric = _isGeneric(incomingSrc);
+  const curReal = !!curSrc && !_isGeneric(curSrc) && !img.dataset.epFb && img.style.display !== 'none';
+  let newSrc = incomingSrc;
+  if (incomingGeneric && curReal) newSrc = curSrc;   // no degradar a placeholder
+  if (curSrc !== newSrc) {
+    try { delete img.dataset.epFb; } catch { try { img.dataset.epFb = ''; } catch {} }
+    try { img.style.display = ''; } catch {}
+    try { img.setAttribute('src', newSrc); } catch {}
+  }
+  try { img.setAttribute('alt', profName || 'Facilitador'); } catch {}
+  try { if (nameEl.textContent !== String(dispName)) nameEl.textContent = dispName; } catch {}
+  try { if (roleEl.textContent !== rt) roleEl.textContent = rt; } catch {}
+  try { roleEl.classList.toggle('is-email', rtEmail); } catch {}
+  try { div.dataset.epGeneric = (incomingGeneric && !curReal) ? '1' : ''; } catch {}
   return div;
 }
 function __ep_fac_identify(card, cache) {

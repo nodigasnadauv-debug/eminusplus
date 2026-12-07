@@ -149,6 +149,7 @@ const actions = [
   'epWaEnroll',
   'epWaVerify',
   'epWaRegisterAccount',
+  'epWaSaveCredentials',
   'epWaUnregisterAccount',
   'epWaAccountStatus',
   'epWaStatus'

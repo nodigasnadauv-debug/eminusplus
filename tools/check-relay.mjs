@@ -188,6 +188,7 @@ const bgRefs = [
   { key: 'ep_waha_token_v1', label: "'ep_waha_token_v1'" },
   { key: 'epnReminderCreate', label: 'epnReminderCreate' },
   { key: 'epnReminderDelete', label: 'epnReminderDelete' },
+  { key: 'epWaSaveCredentials', label: 'epWaSaveCredentials handler' },
   { key: 'epnReminderList', label: 'epnReminderList' },
   { key: 'epWaReminderCreate', label: 'epWaReminderCreate handler' },
   { key: 'epWaReminderDelete', label: 'epWaReminderDelete handler' },
@@ -351,6 +352,16 @@ for (const s of ['Información y privacidad', 'Guardar credenciales', 'Sin venta
   if (main.includes(s)) pass(`dist/main.js incluye copy seguro/claro: "${s}"`);
   else gap(`dist/main.js NO incluye copy seguro/claro: "${s}"`);
 }
+
+// Guardar credenciales sólo sincroniza user/pass; activar avisos es acción separada.
+if (main.includes("action: 'epWaSaveCredentials'")) pass('Guardar credenciales usa epWaSaveCredentials (sin activar avisos)');
+else gap('Guardar credenciales NO usa epWaSaveCredentials');
+if (main.includes("action: 'epWaRegisterAccount'") || main.includes("action:'epWaRegisterAccount'")) pass('Activar avisos conserva epWaRegisterAccount');
+else gap('Activar avisos NO conserva epWaRegisterAccount');
+if (bg.includes('if (credentialsOnly) return credentialsPayload;')) pass('epnCollectAccountPayload credentialsOnly omite onNew/onDue/schedule/reminders');
+else gap('epnCollectAccountPayload credentialsOnly NO aísla credenciales');
+if (bg.includes('epnPushAccount({ credentialsOnly: true })')) pass('epWaSaveCredentials llama epnPushAccount credentialsOnly');
+else gap('epWaSaveCredentials NO llama epnPushAccount credentialsOnly');
 
 // 13. I03 — worker.js NO fetchea 'eminus.uv.mx' (cero ocurrencias; ignora /api/miuv/)
 // Contar fetch a eminus.uv.mx que NO estén en comentarios y NO sean /api/miuv/

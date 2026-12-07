@@ -1591,7 +1591,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
-  // Registro de cuenta para revisión del servidor (S05)
+  // Guardar credenciales NO cambia avisos: sólo sincroniza eminususer/eminuspass.
+  if (message.action === 'epWaSaveCredentials') {
+    (async () => {
+      try {
+        const tok = await epnWahaTokenGet();
+        if (!tok || !tok.token) return sendResponse({ ok: false, error: 'sin verificar', code: 'relink' });
+        const res = await epnPushAccount({ credentialsOnly: true });
+        if (!res.ok) {
+          const status = res.status || 0;
+          let code = 'error';
+          if (status === 0) code = 'red';
+          else if (status === 401) code = 'relink';
+          else if (status === 429) code = 'limite';
+          return sendResponse({ ok: false, error: res.json?.error || res.error || 'No se pudo guardar', code });
+        }
+        sendResponse(res);
+      } catch (e) {
+        sendResponse({ ok: false, error: String(e), code: 'red' });
+      }
+    })();
+    return true;
+  }
+
+  // Registro de cuenta para revisión del servidor (S05); separado de credenciales.
+  // Activar avisos usa epWaRegisterAccount + onNew/onDue explícitos, nunca guardar credenciales.
   if (message.action === 'epWaRegisterAccount') {
     (async () => {
       try {
@@ -1924,11 +1948,12 @@ async function epnWaSend(kind, items) {
 // eminusToken: string del token desde chrome.storage.local 'ep_eminus_token' (campo .t o string directo)
 // schedule: desde settings waha.schedule (FRESCO, no copia stale)
 // reminders: desde 'ep_notif_tasks_v1' -> array de {idActividad, thresholdHours: 24, mode: 'due'}
-// onNew/onDue: booleanos desde settings.waha (FRESCOS)
-// SI FALTA ep_eminus_token -> devuelve {ok:false, code:'no_session'}
-async function epnCollectAccountPayload(phone) {
+// onNew/onDue: booleanos desde settings.waha (FRESCOS); options.credentialsOnly sólo envía credenciales.
+// ep_eminus_token legacy NO se exige; eminususer/eminuspass o eminusToken pueden satisfacer hasCreds.
+async function epnCollectAccountPayload(phone, options = {}) {
   const cleanPhone = epnSanitizePhone(phone);
   if (!cleanPhone) return { ok: false, error: 'Teléfono inválido', code: 'phone_invalido' };
+  const credentialsOnly = !!options.credentialsOnly;
 
   // Eminus token: sigue leyendo ep_eminus_token como hoy (eminusToken), pero NO exigirlo
   let eminusToken = '';
@@ -1944,6 +1969,9 @@ async function epnCollectAccountPayload(phone) {
   const eminususer = String(settings?.waha?.eminususer || '').trim();
   const eminuspass = String(settings?.waha?.eminuspass || '').trim();
   if (!eminususer && !eminuspass && !eminusToken) return { ok: false, error: 'ingresa tus credenciales de Eminus', code: 'no_session' };
+
+  const credentialsPayload = { ok: true, phone: cleanPhone, eminususer, eminuspass, eminusToken };
+  if (credentialsOnly) return credentialsPayload;
 
   const schedule = settings?.waha?.schedule || { mode: 'event', time: '08:00', days: '1,2,3,4,5' };
   const onNew = !!(settings?.waha?.onNew);
@@ -1963,19 +1991,19 @@ async function epnCollectAccountPayload(phone) {
     }
   } catch {}
 
-  return { ok: true, phone: cleanPhone, eminususer, eminuspass, eminusToken, schedule, reminders, onNew, onDue };
+  return { ...credentialsPayload, schedule, reminders, onNew, onDue };
 }
 
 // Push de cuenta al relay: POST RELAY_URL_INTERNO + '/api/wa/account'
 // Header X-EP-Token (token del usuario relay), payload del helper arriba
 // Guarda resultado en ep_waha_account_v1; devuelve {ok,...}
 // NO lanza excepciones: try/catch con respuesta mapeada
-async function epnPushAccount() {
+async function epnPushAccount(options = {}) {
   try {
     const tok = await epnWahaTokenGet();
     if (!tok || !tok.token) return { ok: false, status: 401, error: 'sin token relay (vincula WhatsApp primero)', code: 'relink' };
 
-    const payload = await epnCollectAccountPayload(tok.phone);
+    const payload = await epnCollectAccountPayload(tok.phone, options);
     if (!payload.ok) return { ok: false, status: payload.code === 'no_session' ? 401 : 400, error: payload.error, code: payload.code || 'error' };
 
     // Usa epnRelayPost que ya incluye X-EP-Token y timeout 10s
@@ -2653,17 +2681,28 @@ try {
   });
 } catch {}
 
-// Auto re-push de cuenta WAHA cuando cambian ep_eminus_token o cfg.waha.schedule (S05)
+// Auto re-push sólo si cambian campos relevantes; credenciales nunca implican activar avisos.
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    const relevant = changes['ep_eminus_token'] || changes['ep_cfg'];
-    if (relevant) {
-      // Debounce simple: evitar storm si cambian varias claves a la vez
-      clearTimeout(window._epnAccountPushDebounce);
-      window._epnAccountPushDebounce = setTimeout(() => {
-        try { epnPushAccount().catch(() => {}); } catch {}
-      }, 500);
+    let pushOptions = null;
+    if (changes['ep_eminus_token']) pushOptions = {};
+    if (changes['ep_cfg']) {
+      const oldValue = changes['ep_cfg'].oldValue || {};
+      const newValue = changes['ep_cfg'].newValue || {};
+      const oldWaha = oldValue.waha || {};
+      const newWaha = newValue.waha || {};
+      const changed = key => JSON.stringify(oldWaha[key] ?? null) !== JSON.stringify(newWaha[key] ?? null);
+      const fullSync = ['onNew', 'onDue', 'schedule', 'phone'].some(changed);
+      const credentialsSync = ['eminususer', 'eminuspass'].some(changed);
+      if (fullSync) pushOptions = {};
+      else if (credentialsSync && !pushOptions) pushOptions = { credentialsOnly: true };
     }
+    if (!pushOptions) return;
+    // Debounce simple: evitar storm si cambian varias claves a la vez
+    clearTimeout(window._epnAccountPushDebounce);
+    window._epnAccountPushDebounce = setTimeout(() => {
+      try { epnPushAccount(pushOptions).catch(() => {}); } catch {}
+    }, 500);
   });
 } catch {}

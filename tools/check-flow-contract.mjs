@@ -146,7 +146,7 @@ console.log('\n=== CHECK 3: Acciones SW ↔ handlers (background.js) ===');
 
 const swActions = [
   'epWaEnroll', 'epWaVerify', 'epWaRegisterAccount',
-  'epWaUnregisterAccount', 'epWaAccountStatus'
+  'epWaSaveCredentials', 'epWaUnregisterAccount', 'epWaAccountStatus'
 ];
 
 for (const action of swActions) {
