@@ -269,35 +269,59 @@ function checkRateLimit(map, key, max, windowMs) {
   rec.count++; map.set(key, rec);
   return { allowed: true, rec };
 }
-// Información y privacidad + transparencia. No promete ausencia de responsabilidad legal;
-// informa qué hace, qué NO hace, verificación + control. 
-const WA_DISCLOSURE = [
-  '',
-  '*Información y privacidad*',
-  'Eminus Plus solo informa. No modifica ni entrega tareas por ti. No vendemos tus datos; los usamos para enviarte avisos. Confirma la fecha original en Eminus o con tu recordatorio. Apaga o borra avisos en la extensión.'
-].join('\n');
+// Plantilla fija de mensajes (misma que usa /api/wa/send).
+// Diseño definido por el operador: encabezado con emoji, ficha por bloques y pie.
+const WA_DIVIDER_TOP = '▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔';
+const WA_DIVIDER_BOTTOM = '▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁';
+const WA_FOOTER = '_Mensaje automático · Eminus Plus_';
 
-// Plantilla fija de mensajes (misma que usa /api/wa/send)
-// Diseño sobrio: encabezado de marca + tipo, bloque por aviso y pie de privacidad.
-const WA_KIND_LABEL = { new: 'Tarea nueva', due: 'Recordatorio', digest: 'Resumen', test: 'Aviso' };
+// "hoy 23:59" | "mañana 23:59" | "lun 8 dic, 23:59" | "vencida (08/12/2026, 23:59)"
+function waVenceParts(vence) {
+  const v = String(vence || '').trim();
+  const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  let m = v.match(/^(hoy|mañana)\s+(\d{1,2}:\d{2})$/i);
+  if (m) return { fecha: m[1].toUpperCase(), hora: m[2] };
+  m = v.match(/^vencida\s*\(([^)]*)\)$/i);
+  if (m) return { fecha: 'VENCIDA', hora: (m[1].match(/(\d{1,2}:\d{2})/) || [])[1] || '' };
+  m = v.match(/^([^,]+),\s*(\d{1,2}:\d{2})$/);
+  if (m) return { fecha: cap(m[1].trim()), hora: m[2] };
+  return { fecha: v || 'Sin fecha', hora: '' };
+}
+
 function buildWaText(kind, items) {
   const clean = (s) => String(s == null ? '' : s).replace(/\n/g, ' ').trim().slice(0, 120);
-  const label = WA_KIND_LABEL[kind] || WA_KIND_LABEL.test;
-  let msg = `*Eminus Plus* · ${label}\n`;
-  if (kind === 'digest') msg += `*${items.length} pendientes*\n`;
-  msg += '\n';
+  const list = Array.isArray(items) ? items : [];
+
   if (kind === 'digest') {
-    items.forEach((it, i) => {
-      msg += `*${i + 1}. ${clean(it.titulo)}*\n${clean(it.curso)} · Vence: ${clean(it.vence)}\n\n`;
+    let msg = `🗂️ *Eminus Plus · Resumen*\n_${list.length} pendientes_\n${WA_DIVIDER_TOP}\n\n`;
+    list.forEach((it, i) => {
+      const v = waVenceParts(clean(it.vence));
+      msg += `> 📌 *${i + 1}. ${clean(it.titulo)}*\n> 💻 _${clean(it.curso)}_\n> 📅 *${v.fecha}${v.hora ? ` · ${v.hora} h` : ''}*\n\n`;
     });
-  } else {
-    for (const it of items) {
-      msg += `*${clean(it.titulo)}*\n${clean(it.curso)}\nVence: ${clean(it.vence)}\n\n`;
-    }
+    msg += `${WA_DIVIDER_BOTTOM}\n${WA_FOOTER}`;
+    return msg;
   }
-  msg += '_Mensaje automático de Eminus Plus_';
-  msg += WA_DISCLOSURE;
-  return msg;
+
+  const isDue = kind === 'due';
+  const head = isDue
+    ? `⏰ *¡NO TE OLVIDES!* ⏰\n_Eminus Plus te recuerda_`
+    : `🆕 *¡NUEVA TAREA!* 🆕\n_Eminus Plus tiene algo para ti_`;
+  const blocks = list.map((it) => {
+    const v = waVenceParts(clean(it.vence));
+    const when = v.hora ? `*${v.fecha}* · \`${v.hora} h\`` : `*${v.fecha}*`;
+    return [
+      '> 📌 *ACTIVIDAD*',
+      `> *${clean(it.titulo)}*`,
+      '',
+      '> 💻 *MATERIA*',
+      `> _${clean(it.curso)}_`,
+      '',
+      isDue ? '> 🔥 *VENCE*' : '> 📅 *FECHA DE ENTREGA*',
+      `> ${when}`,
+    ].join('\n');
+  });
+  const tail = isDue ? '⚡ _Entrégalo a tiempo y evita sorpresas_' : '🚀 _Organízate desde hoy y entrega sin estrés_';
+  return `${head}\n${WA_DIVIDER_TOP}\n\n${blocks.join('\n\n')}\n\n${WA_DIVIDER_BOTTOM}\n${tail}\n\n${WA_FOOTER}`;
 }
 function formatVence(fechaTermino, tz = 'America/Mexico_City') {
   if (!fechaTermino) return 'sin fecha';

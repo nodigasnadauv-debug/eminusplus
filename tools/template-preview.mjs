@@ -1,100 +1,59 @@
 #!/usr/bin/env node
 // template-preview.mjs — Vista previa local de la plantilla WA (sin enviar nada)
 // Uso:
-//   node tools/template-preview.mjs           # digest (3 items) + event (1 item)
+//   node tools/template-preview.mjs           # nueva tarea + recordatorio + digest
+//   node tools/template-preview.mjs --new     # solo tarea nueva
+//   node tools/template-preview.mjs --due     # solo recordatorio
 //   node tools/template-preview.mjs --digest  # solo digest
-//   node tools/template-preview.mjs --event   # solo event
-//   node tools/template-preview.mjs --read    # lee plantilla real desde worker.js
+//
+// La plantilla vive SOLO en worker.js: este preview extrae buildWaText de ahí,
+// así nunca se desincroniza del mensaje real.
 
 import fs from 'fs';
 import path from 'path';
 
 const WORKER_PATH = path.resolve('worker.js');
 
-function cleanField(v) {
-  return String(v || '').replace(/\n/g, ' ').slice(0, 120);
-}
-
-const SAMPLE_EVENT = [
-  { titulo: 'Tarea: Introducción a la Programación', curso: 'Programación I', vence: '2026-12-05 23:59' }
-];
-
+const SAMPLE_NEW = [{ titulo: 'Proyecto final', curso: 'Programación', vence: 'vie 12 dic, 23:59' }];
+const SAMPLE_DUE = [{ titulo: 'Proyecto final', curso: 'Programación', vence: 'hoy 23:59' }];
 const SAMPLE_DIGEST = [
-  { titulo: 'Tarea: Introducción a la Programación', curso: 'Programación I', vence: '2026-12-05 23:59' },
-  { titulo: 'Quiz: Estructuras de Datos', curso: 'Estructuras de Datos', vence: '2026-12-07 18:00' },
-  { titulo: 'Entrega: Proyecto Final', curso: 'Bases de Datos', vence: '2026-12-10 23:59' }
+  { titulo: 'Tarea 3 · Límites', curso: 'Cálculo Diferencial', vence: 'lun 8 dic, 23:59' },
+  { titulo: 'Ensayo de Ética', curso: 'Ética', vence: 'vie 5 dic, 23:59' },
+  { titulo: 'Entrega: Proyecto final', curso: 'Bases de Datos', vence: 'jue 10 dic, 23:59' }
 ];
 
-function buildEvent(items) {
-  const it = items[0];
-  return `📚 *Eminus Plus*\n\n*${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}\n\n_Mensaje automático de Eminus Plus_`;
-}
-
-function buildDigest(items) {
-  let msg = `📚 *Eminus Plus* — *${items.length} pendientes*\n\n`;
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    msg += `*${i + 1}. ${cleanField(it.titulo)}*\n📘 ${cleanField(it.curso)}\n⏰ Vence: ${cleanField(it.vence)}`;
-    if (i < items.length - 1) msg += '\n\n';
-  }
-  msg += '\n\n_Mensaje automático de Eminus Plus_';
-  return msg;
-}
-
-function extractTemplateFromWorker() {
+function loadBuilder() {
+  const content = fs.readFileSync(WORKER_PATH, 'utf-8');
+  const start = content.indexOf('// Plantilla fija de mensajes');
+  const end = content.indexOf('function formatVence', start);
+  if (start === -1 || end === -1) return null;
+  const code = content.slice(start, end) + '\nreturn buildWaText;';
   try {
-    const content = fs.readFileSync(WORKER_PATH, 'utf-8');
-    // Busca la sección WA Relay — Send específicamente
-    const waSendStart = content.indexOf('// WA Relay — Send:');
-    if (waSendStart === -1) return null;
-
-    const section = content.slice(waSendStart, waSendStart + 5000);
-
-    // Verifica que tiene ambas plantillas (event y digest)
-    const hasEvent = section.includes("kind === 'event'");
-    const hasDigest = section.includes("kind === 'digest'");
-
-    if (hasEvent && hasDigest) {
-      return { source: 'worker.js (WA Relay — Send)' };
-    }
-  } catch (e) {
-    // Silencioso
+    return new Function(code)();
+  } catch {
+    return null;
   }
-  return null;
 }
 
-async function main() {
+function main() {
   const args = process.argv.slice(2);
-  const hasExplicitMode = args.some(a => ['--event', '-e', '--digest', '-d'].includes(a));
-  const mode = hasExplicitMode ? (args.find(a => ['--event', '-e', '--digest', '-d'].includes(a)) || '--digest') : 'both';
-  const useWorker = args.includes('--read');
-
-  let usedDefault = false;
-
-  if (useWorker) {
-    const extracted = extractTemplateFromWorker();
-    if (!extracted) {
-      usedDefault = true;
-    }
+  const buildWaText = loadBuilder();
+  if (!buildWaText) {
+    console.error('No pude leer buildWaText desde worker.js');
+    process.exit(1);
   }
-
-  if (usedDefault) {
-    console.error('⚠️  usando plantilla por defecto (no pude leer worker.js)');
-  }
-
-  if (mode === '--event' || mode === '-e') {
-    console.log(buildEvent(SAMPLE_EVENT));
-  } else if (mode === '--digest' || mode === '-d') {
-    console.log(buildDigest(SAMPLE_DIGEST));
-  } else if (mode === 'both') {
-    console.log('=== EVENT (1 item) ===');
-    console.log(buildEvent(SAMPLE_EVENT));
-    console.log('\n=== DIGEST (3 items) ===');
-    console.log(buildDigest(SAMPLE_DIGEST));
+  const mode = args.includes('--new') ? 'new' : args.includes('--due') ? 'due' : args.includes('--digest') ? 'digest' : 'both';
+  if (mode === 'new') console.log(buildWaText('new', SAMPLE_NEW));
+  else if (mode === 'due') console.log(buildWaText('due', SAMPLE_DUE));
+  else if (mode === 'digest') console.log(buildWaText('digest', SAMPLE_DIGEST));
+  else {
+    console.log('=== TAREA NUEVA ===');
+    console.log(buildWaText('new', SAMPLE_NEW));
+    console.log('\n=== RECORDATORIO ===');
+    console.log(buildWaText('due', SAMPLE_DUE));
+    console.log('\n=== DIGEST ===');
+    console.log(buildWaText('digest', SAMPLE_DIGEST));
   }
 }
 
-main().catch(e => {
-  console.error('Error:', e.message);
-  process.exit(1);
-});
+main();

@@ -51,36 +51,64 @@ Activa un aviso desde Eminus. Si recibes el mensaje en WhatsApp, todo funciona.
 
 **Formato del mensaje (plantilla "Eminus Plus"):**
 
-**Evento (instantáneo):**
+**Tarea nueva:**
 ```
-*Eminus Plus* · Tarea nueva
+🆕 *¡NUEVA TAREA!* 🆕
+_Eminus Plus tiene algo para ti_
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
 
-*Tarea: Introducción a la Programación*
-Programación I
-Vence: mañana
+> 📌 *ACTIVIDAD*
+> *Proyecto final*
 
-_Mensaje automático de Eminus Plus_
-*Información y privacidad*
-Eminus Plus solo informa. No modifica ni entrega tareas por ti. ...
+> 💻 *MATERIA*
+> _Programación_
+
+> 📅 *FECHA DE ENTREGA*
+> *Vie 12 dic* · `23:59 h`
+
+▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+🚀 _Organízate desde hoy y entrega sin estrés_
+
+_Mensaje automático · Eminus Plus_
+```
+
+**Recordatorio:**
+```
+⏰ *¡NO TE OLVIDES!* ⏰
+_Eminus Plus te recuerda_
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+
+> 📌 *ACTIVIDAD*
+> *Proyecto final*
+
+> 💻 *MATERIA*
+> _Programación_
+
+> 🔥 *VENCE*
+> *HOY* · `23:59 h`
+
+▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+⚡ _Entrégalo a tiempo y evita sorpresas_
+
+_Mensaje automático · Eminus Plus_
 ```
 
 **Digest (resumen diario):**
 ```
-*Eminus Plus* · Resumen
-*3 pendientes*
+🗂️ *Eminus Plus · Resumen*
+_3 pendientes_
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
 
-*1. Tarea: Introducción a la Programación*
-Programación I · Vence: mañana
+> 📌 *1. Tarea 3 · Límites*
+> 💻 _Cálculo Diferencial_
+> 📅 *Lun 8 dic · 23:59 h*
 
-*2. Ensayo de Ética*
-Ética · Vence: vie 5 dic, 23:59
-
-_Mensaje automático de Eminus Plus_
+▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+_Mensaje automático · Eminus Plus_
 ```
 
-- Cabecera `*Eminus Plus* · <tipo>` (`Tarea nueva`, `Recordatorio`, `Resumen`)
-- Título en negrita con `*` (evento: una línea; digest: numerado `*1. ...*`)
-- Curso y vence en texto plano, sin emojis
+- La plantilla vive sólo en `worker.js` (`buildWaText`); `tools/template-preview.mjs` la lee de ahí.
+- `vence` se parte en fecha y hora (`hoy`, `mañana`, día, o `VENCIDA`).
 - Footer exacto: `_Mensaje automático de Eminus Plus_` + aviso de privacidad
 
 ## Troubleshooting
