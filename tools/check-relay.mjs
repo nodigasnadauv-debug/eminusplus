@@ -432,6 +432,10 @@ for (const s of ['EP_OTP_COOLDOWN_MS', 'data-ep-otp-cooldown', 'ep-wa-resend-cod
   if (main.includes(s)) pass(`Cooldown de reenvío OTP incluye: "${s}"`);
   else gap(`Cooldown de reenvío OTP NO incluye: "${s}"`);
 }
+for (const s of ['ep-wa-verified', 'ep-wa-continue-verified', '__epnVerifiedStep', 'Número verificado', 'Cuenta Eminus']) {
+  if (main.includes(s)) pass(`Confirmación profesional post-verificación incluye: "${s}"`);
+  else gap(`Confirmación profesional post-verificación NO incluye: "${s}"`);
+}
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {
   if (worker.includes(s)) pass(`OTP seguro en worker.js incluye: "${s}"`);
   else gap(`OTP seguro en worker.js NO incluye: "${s}"`);
