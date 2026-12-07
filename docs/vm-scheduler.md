@@ -35,6 +35,7 @@ WAHA_API_KEY=<api-key>
 RELAY_URL=https://eminusplus.vercel.app
 EMINUS_TOKEN=<token de Eminus del usuario>
 0 7-23 * * * cd /ruta/repo && /usr/bin/node tools/vm-cycle.mjs >> /var/log/ep-cycle.log 2>&1
+*/5 7-23 * * * /usr/bin/node tools/eminus-auto-renew.mjs --file /etc/ep-eminus-token --if-needed >> /var/log/ep-cycle.log 2>&1  # renueva 5 min antes de que venzan las 2 h
 ```
 
 **Por qué hace falta**: `cron` usa la zona horaria del sistema (UTC en la VM). `CRON_TZ` le dice a cron que interprete `7-23` en la zona indicada. Alternativa: ejecutar `node` con `TZ=America/Mexico_City node tools/vm-cycle.mjs` dentro del comando.
@@ -58,6 +59,17 @@ El `EMINUS_TOKEN` expira con la sesión de Eminus (~días/semanas). Para renovar
    Así basta actualizar el archivo sin editar el crontab.
 
 ## 4. Alternativa systemd timer
+
+### Renovación automática del token (sesión Eminus ~2 h)
+
+- `tools/eminus-auto-renew.mjs` renueva el JWT contra `https://eminus.uv.mx/eminusapi/api/auth`
+  (login con usuario+contraseña; contraseña cifrada con PBKDF2-SHA1 100 + AES-CBC, patrón stn.os).
+- `--if-needed` renueva **sólo si al token le quedan menos de 300 s (5 min antes de vencer)**.
+- Scheduling: cron `*/5 7-23 * * *` + `0 7-23 * * *`. Sesión fresca cada 2 h; sesión activa 07:00–23:00.
+- Credenciales Eminus (`eminususer` + `eminuspass`): **Firestore `eminusplus` `waConfig/eminusCreds`**,
+  servidas por `GET /api/wa/eminus-creds` del cerebro con `X-VM-Key`. No se usa ningún Firebase externo.
+- Fallback: `EMINUS_USERNAME` + `EMINUS_PASSWORD` en env; si la renovación falla, se conserva el token
+  existente y sigue el flujo por chip de la extensión (re-pushea `waAccts.eminusToken`).
 
 ### `/etc/systemd/system/ep-cycle.service`
 
