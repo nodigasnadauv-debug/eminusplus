@@ -12245,7 +12245,13 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-save-status{min-height:16px;margin:0;color:var(--ep-wa-muted);font-size:11px;line-height:1.4;text-align:center;}
 .ep-wa-save-status[data-type="ok"]{color:var(--ep-wa-text);font-weight:600;}
 .ep-wa-save-status[data-type="error"]{color:var(--ep-wa-error,#dc2626);font-weight:600;}
-.ep-wa-linked-phone{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:11px 12px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);color:var(--ep-wa-text);}
+.ep-wa-linked-phone{box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;padding:11px 12px;border:1px solid var(--ep-wa-border);border-radius:11px;background:var(--ep-wa-surface);color:var(--ep-wa-text);}
+.ep-wa-linked-phone__row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+.ep-wa-linked-phone__edit{flex:0 0 auto;min-height:32px;padding:5px 10px;border:1px solid var(--ep-wa-border);border-radius:8px;background:var(--ep-wa-surface-2);color:var(--ep-wa-text);font:inherit;font-size:11px;font-weight:650;cursor:pointer;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out;}
+.ep-wa-linked-phone__edit:hover{border-color:var(--ep-wa-accent);color:var(--ep-wa-accent);}
+.ep-wa-linked-phone__edit:focus-visible{outline:2px solid var(--ep-wa-accent);outline-offset:2px;}
+.ep-wa-phone-edit{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.ep-wa-phone-edit__actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .ep-wa-linked-phone__label{min-width:0;color:var(--ep-wa-muted);font-size:11px;font-weight:600;line-height:1.35;}
 .ep-wa-linked-phone__value{color:var(--ep-wa-text);font-size:12px;font-weight:700;line-height:1.35;letter-spacing:.04em;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .ep-wa-credentials--saved{gap:12px;}
@@ -12263,9 +12269,9 @@ const EP_WA_PREMIUM_CSS = `
 .ep-wa-credentials__cancel{min-height:42px;background:var(--ep-wa-surface);color:var(--ep-wa-text);-webkit-text-fill-color:var(--ep-wa-text);border:1px solid var(--ep-wa-border);box-shadow:none;}
 .ep-wa-credentials__cancel:hover{filter:none;border-color:var(--ep-wa-accent);background:var(--ep-wa-surface-2);box-shadow:none;}
 .ep-wa-credentials__cancel:focus-visible{outline:3px solid rgba(6,182,212,.35);outline-offset:2px;}
-@media (max-width:420px){.ep-wa-linked-phone{flex-direction:column;align-items:flex-start;gap:5px;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}}
+@media (max-width:420px){.ep-wa-linked-phone__row{flex-wrap:wrap;}.ep-wa-linked-phone__value{white-space:normal;overflow-wrap:anywhere;}}
 @media (prefers-color-scheme:dark){.ep-wa-credentials{--ep-wa-surface:#0b1220;--ep-wa-surface-2:#111c2e;}}
-@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone{transition:none!important;}}
+@media (prefers-reduced-motion:reduce){.ep-wa-input,.ep-wa-field--floating>label,.ep-wa-input-action,.ep-wa-save,.ep-wa-credentials__cancel,.ep-wa-linked-phone,.ep-wa-linked-phone__edit{transition:none!important;}}
 `;
 
 // Helper: restaura valores sin renderizar password en atributo `value`.
@@ -12331,7 +12337,28 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   const hasSavedCredentials = (!!String(w.eminususer || '').trim() && !!String(w.eminuspass || '')) || !!w.eminusToken || !!window.__epnCredentialsJustSaved;
   const credentialsEditing = window.__epnCredentialsEditing === true;
   const credentialsView = !credentialsEditing && hasSavedCredentials;
-  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing)].join('|');
+  const phoneEditing = window.__epnPhoneEditing === true;
+  const phoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+  // Fila del número: siempre visible y editable (agregar si no hay, editar si hay).
+  // Cambiar de número exige re-verificar por OTP: el token del relay está atado al número.
+  const linkedPhoneHtml = `
+    <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp"
+      style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'};">
+      <div class="ep-wa-linked-phone__row">
+        <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
+        <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'Sin número'}</strong>
+        <button type="button" id="ep-wa-edit-phone" class="ep-wa-linked-phone__edit" aria-expanded="${phoneEditing}" aria-controls="ep-wa-phone-edit" aria-label="${phoneDisplay ? 'Editar' : 'Agregar'} número de WhatsApp">${phoneDisplay ? 'Editar' : 'Agregar'}</button>
+      </div>
+      ${phoneEditing ? `
+        <div id="ep-wa-phone-edit" class="ep-wa-phone-edit">
+          <input id="ep-wa-phone-inline" type="tel" class="ep-wa-input" data-waha-field="phone" value="${epWaHtmlEsc(phoneDigits)}" placeholder="5512345678" maxlength="10" inputmode="numeric" spellcheck="false" autocomplete="tel-national" aria-label="Número de WhatsApp de 10 dígitos">
+          <div class="ep-wa-phone-edit__actions">
+            <button type="button" id="ep-wa-enroll" class="ep-wa-save">Enviar código</button>
+            <button type="button" id="ep-wa-cancel-phone" class="ep-wa-save ep-wa-credentials__cancel">Cancelar</button>
+          </div>
+        </div>` : ''}
+    </div>`;
+  const _waSig = [String(step), String(phone), String(!!onNew), String(!!onDue), String(credentialsView), String(credentialsEditing), String(phoneEditing)].join('|');
   const _paintedStep = [...card.querySelectorAll('.ep-wa-step')].pop();
   if (_paintedStep && _paintedStep.dataset.epWaSig === _waSig) return;
 
@@ -12428,10 +12455,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
           <div class="ep-wa-credentials__title">Credenciales de Eminus</div>
           <span class="ep-wa-credentials__secure">${credentialsView ? 'Guardadas' : 'Protegidas'}</span>
         </div>
-        <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp">
-          <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
-          <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'No disponible'}</strong>
-        </div>
+        ${linkedPhoneHtml}
         ${credentialsView ? `
           <div class="ep-wa-credentials__identity" aria-label="Credenciales guardadas; contraseña protegida">
             <span class="ep-wa-credentials__icon" aria-hidden="true">
@@ -12543,11 +12567,7 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
     html = `
       <div style="display:flex; flex-direction:column; gap:14px;">
         <span class="ep-wa-status-pill" id="ep-wa-account-status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:${isDark ? 'rgba(16,185,129,0.15)' : 'rgba(16,185,129,0.1)'}; color:#10b981; font-size:11px; font-weight:600; margin:0 auto;">${(onNew || onDue) ? '✓ Avisos activos' : 'Credenciales guardadas'}</span>
-        <div class="ep-wa-linked-phone" id="ep-wa-linked-phone" aria-label="Número vinculado por WhatsApp"
-          style="--ep-wa-text:${isDark ? '#f1f5f9' : '#0f172a'}; --ep-wa-muted:${muted}; --ep-wa-surface:${isDark ? '#0b1220' : '#ffffff'}; --ep-wa-border:${isDark ? '#475569' : '#cbd5e1'};">
-          <span class="ep-wa-linked-phone__label">Número vinculado por WhatsApp</span>
-          <strong class="ep-wa-linked-phone__value">${phoneDisplay || 'No disponible'}</strong>
-        </div>
+        ${linkedPhoneHtml}
         <div style="display:flex; gap:10px; margin-top:4px;">
           <button class="ep-wa-chip" data-mode="onNew" style="${chipStyle(onNew)}" aria-pressed="${onNew}">
             <div style="font-size:11px; opacity:0.7; margin-bottom:2px;">TAREAS NUEVAS</div>
@@ -12606,7 +12626,10 @@ function __epnPaint() {
     chrome.runtime.sendMessage({ action: 'epWaAccountStatus' }, (resp) => {
       void chrome.runtime.lastError;
       window.__epnLastAccountResp = resp;
-      const step = __epnGetStep(c2, resp);
+      let step = __epnGetStep(c2, resp);
+      // Re-verificación de número en curso: el token viejo aún existe, pero el
+      // código OTP ya se envió al número nuevo; hay que mostrar el paso 'code'.
+      if (window.__epnCodeStep && step !== 'start') step = 'code';
       __epnPaintStep(ntfSec, step, c2, resp);
     });
   } catch {
@@ -12648,6 +12671,28 @@ function __epWaHandleClick(btn, id) {
   };
 
   switch (id) {
+    case 'ep-wa-edit-phone': {
+      const c = loadEpConfig();
+      window.__epnPhoneBeforeEdit = c.waha?.phone || '';
+      window.__epnPhoneEditing = true;
+      const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+      const st = document.querySelector('.ep-wa-step')?.dataset.epWaStep || 'modos';
+      __epnPaintStep(ntfSec, st, c, window.__epnLastAccountResp || { ok: true, step: st });
+      setTimeout(() => { const inp = document.querySelector('#ep-wa-phone-inline'); if (inp) { inp.focus(); inp.select(); } }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160);
+      break;
+    }
+    case 'ep-wa-cancel-phone': {
+      const c = loadEpConfig();
+      if (typeof window.__epnPhoneBeforeEdit === 'string' && c.waha) {
+        c.waha.phone = window.__epnPhoneBeforeEdit;
+        saveEpConfig(c);
+      }
+      window.__epnPhoneEditing = false;
+      window.__epnCodeStep = false;
+      __epnPaint();
+      try{ navigator.vibrate?.(10); }catch{}
+      break;
+    }
     case 'ep-wa-enroll': {
       const phoneInp = document.querySelector('[data-waha-field="phone"]');
       const p = phoneInp ? phoneInp.value.replace(/\D/g, '') : '';
@@ -12658,6 +12703,10 @@ function __epWaHandleClick(btn, id) {
         btn.disabled = false; btn.textContent = 'Enviarme el código';
         if (resp && resp.ok) {
           setStatus('Te enviamos un código por WhatsApp', 'ok');
+          // Si ya había un token de relay (número viejo), el estado seguiría en
+          // 'modos'; forzamos el paso de código para completar la re-verificación.
+          window.__epnPhoneEditing = false;
+          window.__epnCodeStep = true;
           __epnPaint();
         } else {
           const err = resp?.error || '';
@@ -12683,6 +12732,8 @@ function __epWaHandleClick(btn, id) {
         if (resp && resp.ok) {
           setStatus('WhatsApp vinculada ✓', 'ok');
           if (otpInput) otpInput.value = '';
+          window.__epnCodeStep = false;
+          window.__epnPhoneEditing = false;
           __epnPaint();
         } else {
           if (chrome.runtime.lastError) setStatus('Extensión no recargada, recargá la pestaña', 'error');
@@ -12696,6 +12747,8 @@ function __epWaHandleClick(btn, id) {
       const cur = loadEpConfig();
       if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
       saveEpConfig(cur);
+      window.__epnCodeStep = false;
+      window.__epnPhoneEditing = false;
       __epnPaint();
       try{ navigator.vibrate?.(10); }catch{}
       break;
@@ -12707,6 +12760,8 @@ function __epWaHandleClick(btn, id) {
         const cur = loadEpConfig();
         if (cur.waha) { cur.waha.phone = ''; cur.waha.session = ''; cur.waha.enabled = false; }
         saveEpConfig(cur);
+        window.__epnCodeStep = false;
+        window.__epnPhoneEditing = false;
         btn.disabled = false; btn.textContent = 'Cambiar número';
         __epnPaint();
         try{ navigator.vibrate?.(10); }catch{}

@@ -391,6 +391,12 @@ if (main.includes('digits.slice(-10)')) pass('Número vinculado formatea último
 else gap('Número vinculado no normaliza lada 52/521');
 if (main.includes('removeStaleSteps') && main.includes("querySelectorAll('.ep-wa-step')")) pass('Repintado WA elimina pasos viejos (no duplica sección)');
 else gap('Repintado WA no elimina pasos viejos (riesgo de duplicar sección)');
+for (const s of ['ep-wa-edit-phone', 'ep-wa-cancel-phone', 'ep-wa-phone-inline', '__epnPhoneEditing', '__epnCodeStep']) {
+  if (main.includes(s)) pass(`Fila del número editable incluye: "${s}"`);
+  else gap(`Fila del número editable NO incluye: "${s}"`);
+}
+if (main.includes("case 'ep-wa-cancel-phone'") && main.includes('__epnPhoneBeforeEdit')) pass('Cancelar edición restaura el número anterior');
+else gap('Cancelar edición NO restaura el número anterior');
 if (bg.includes('const notificationsEnabled = onNew || onDue;') && bg.includes('else if (!notificationsEnabled)')) pass('epWaAccountStatus separa credenciales guardadas de avisos activos');
 else gap('epWaAccountStatus no separa credenciales guardadas de avisos activos');
 const saveCredentialsBlock = main.slice(
