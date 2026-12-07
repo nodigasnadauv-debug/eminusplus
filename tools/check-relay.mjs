@@ -426,6 +426,8 @@ for (const s of ['ep-wa-credentials__badge', '✓ Guardadas', 'Aún sin guardar'
 }
 if (main.includes('__epnPendingPhone') && /verifyPhone\s*=\s*window\.__epnPendingPhone\s*\|\|\s*phone/.test(main)) pass('Verificación OTP usa el número al que se envió el código');
 else gap('Verificación OTP NO usa el número al que se envió el código');
+if (main.includes('_phoneDigitsForCode') && main.includes("__epnPaintStep(ntfSec, 'code'")) pass('Paso de código OTP forzado en el paint y pintado directo tras enviar');
+else gap('Paso de código OTP NO se fuerza/pinta directo');
 for (const s of ['waOtp/', 'randomOTP', 'otpHash', 'OTP_TTL_MS', 'OTP_MAX_TRIES']) {
   if (worker.includes(s)) pass(`OTP seguro en worker.js incluye: "${s}"`);
   else gap(`OTP seguro en worker.js NO incluye: "${s}"`);

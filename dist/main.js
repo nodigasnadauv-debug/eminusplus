@@ -12354,6 +12354,11 @@ function __epnPaintStep(ntfSec, step, cfg, accountResp) {
   // es sólo cache local.
   const phone = String(w.phone || accountResp?.phone || '');
   const phoneDisplay = epWaPhoneDisplay(phone);
+  // Un código OTP pendiente SIEMPRE muestra el paso de código, sin importar
+  // quién repinte ni qué step haya calculado (tick periódico, storage, etc.).
+  const _phoneDigitsForCode = String(phone).replace(/\D/g, '');
+  const _manageOpen = !!(window.__epnCredentialsEditing || window.__epnPhoneEditing || window.__epnPhoneRemoving || window.__epnDataDeleting);
+  if (window.__epnCodeStep && _phoneDigitsForCode.length >= 10 && !_manageOpen) step = 'code';
   const onNew = !!w.onNew;
   const onDue = !!w.onDue;
 
@@ -12832,6 +12837,9 @@ function __epWaHandleClick(btn, id) {
           // 'modos'; forzamos el paso de código para completar la re-verificación.
           window.__epnPhoneEditing = false;
           window.__epnCodeStep = true;
+          // Pinta el paso de código YA, sin depender del repintado asíncrono.
+          const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+          __epnPaintStep(ntfSec, 'code', c, window.__epnLastAccountResp || { ok: true, step: 'code', phone: p, __synthetic: true });
           __epnPaint();
         } else {
           const err = resp?.error || '';
