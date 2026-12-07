@@ -1708,8 +1708,11 @@ const EPN_ALARM_STARTUP_RETRY = 'ep-due-check-startup-retry';
 const EPN_DEF_THRESHOLDS = [24, 6, 1];
 const EPN_VALID_THRESHOLDS = [1, 6, 12, 24];
 // Valores internos de despliegue WAHA (fallback cuando el usuario no los configura)
-const WAHA_URL_INTERNO = 'http://100.101.135.90:3000';
-const WAHA_KEY_INTERNO = '85b7e205ccf9c7097ac6c79331bcaf2d0bde9253ebb405ef';
+// FEATURE CWS — paquete público sin secretos ni IP privada.
+// Sin valores integrados: relay por defecto; acceso WAHA directo SOLO opcional
+// con URL/key/session que el usuario local configure (relay recomendado).
+const WAHA_URL_INTERNO = 'http://localhost:3000';
+const WAHA_KEY_INTERNO = '';
 const WAHA_SESSION_INTERNO = 'eminus';
 // Relay (Cloudflare Worker): enrol/verify/send por OTP — funciona en cualquier máquina
 const RELAY_URL_INTERNO = 'https://eminusplus.vercel.app'; // Vercel primero; el Worker de Cloudflare queda como alternativo vía ajustes
@@ -1771,7 +1774,7 @@ function epnSanitizePhone(p) {
 }
 
 async function epnSendWaha(text, waha) {
-  if (!waha || !waha.enabled || !waha.key) return { skipped: true };
+  if (!waha || !waha.enabled || !waha.key || !waha.url || !waha.session) return { skipped: true };
   const phone = epnSanitizePhone(waha.phone);
   if (!phone) return { skipped: true };
 

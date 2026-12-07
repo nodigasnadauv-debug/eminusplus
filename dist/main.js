@@ -812,7 +812,7 @@ function getBrandDefaultHex(){
     return null;
   }catch{ return null; }
 }
-const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } }, waha:{ enabled:false, url:'http://100.101.135.90:3000', key:'', session:'eminus', phone:'', onNew:false, onDue:false } };
+const EP_DEFAULT_CONFIG = { dark:false, accent:'#06b6d4', side:'right', viewMode:'default', hideUVBranding:false, hideStudentName:false, hideFilters:false, cardCompact:false, frostedBar:false, seasonalLogo:true, showFacilitator:true, mailWidget:true, notifBell:false, notifNew:true, notifThresholds:[24,6,1], urgency:{ urgent:'#dc2626', warning:'#f59e0b', safe:'#0ea5e9', intensity:{ urgent:'normal', warning:'normal', safe:'normal' } }, waha:{ enabled:false, url:'http://localhost:3000', key:'', session:'eminus', phone:'', onNew:false, onDue:false } };
 const EP_URGENCY_LEVELS = ['urgent', 'warning', 'safe'];
 const EP_URGENCY_META = {
   urgent: { name:'Urgente', desc:'Vencido · hoy · foros nuevos' },

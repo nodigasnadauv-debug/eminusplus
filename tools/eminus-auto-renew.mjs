@@ -31,6 +31,10 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const RELAY_URL = (process.env.RELAY_URL || process.env.EP_RELAY_URL || "https://eminusplus.vercel.app").replace(/\/+$/, "")
 const VM_KEY = process.env.VM_CYCLE_SECRET || process.env.EP_VM_SECRET || process.env.WM_VM_SECRET || ""
 
+// FEATURE CWS — multiusuario público. Por defecto NO usar credenciales globales.
+// Fallback global `waConfig/eminusCreds` sólo con EP_ALLOW_GLOBAL_EMINUS_FALLBACK=1.
+const ALLOW_GLOBAL_EMINUS_FALLBACK = process.env.EP_ALLOW_GLOBAL_EMINUS_FALLBACK === '1'
+
 let UV_CA = null
 try {
   UV_CA = fs.readFileSync(CERT_PATH, "utf8")
@@ -193,9 +197,9 @@ async function emLogin(user, pass) {
 // credenciales Eminus por phone / global (Firestore `eminusplus` vía relay)
 
 async function emCredsFromDoc(docId) {
-  // Credenciales Eminus en Firestore `eminusplus` `waConfig/eminusCreds`,
-  // servidas por el cerebro (worker.js) con X-VM-Key. `docId` se conserva
-  // por compatibilidad CLI; el doc activo es waConfig/eminusCreds.
+  // Credenciales Eminus en Firestore `eminusplus` `waAccts/<phone>` o
+  // `waConfig/eminusCreds`, servidas por el cerebro (worker.js) con X-VM-Key.
+  // `docId` se conserva por compatibilidad CLI; renewPhone pasa phone.
   if (!VM_KEY) return null
   const headers = { "X-VM-Key": VM_KEY, "Origin": "chrome-extension://nihoflbdkeoanlblkbfpneoecllcpocf" }
   let r
@@ -248,10 +252,14 @@ async function getCredentialsForPhone(phone) {
       }
     } catch {}
   }
-  // 2) Fallback global (env → Firestore) — SOLO si el phone NO tiene creds propias
-  // Usamos getCredentials sin docId para que use env o Firestore waConfig/eminusCreds
-  const globalCreds = await getCredentials(null)
-  return { ...globalCreds, source: "global" }
+  // 2) Fallback global SOLO opt-in (EP_ALLOW_GLOBAL_EMINUS_FALLBACK=1).
+  // Público/multiusuario: sin creds propias por phone NO se renueva con
+  // credenciales de otro usuario (`waConfig/eminusCreds` / env global).
+  if (ALLOW_GLOBAL_EMINUS_FALLBACK) {
+    const globalCreds = await getCredentials(null)
+    return { ...globalCreds, source: "global" }
+  }
+  throw new Error("Sin credenciales Eminus para este teléfono (waAccts/<phone>.eminususer/eminuspass). Fallback global requiere EP_ALLOW_GLOBAL_EMINUS_FALLBACK=1.")
 }
 
 // Renovación por teléfono — API para VM fan-out (no usa CLI)

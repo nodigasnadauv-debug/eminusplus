@@ -792,11 +792,22 @@ export default {
           emPass = String(acct?.eminuspass || acct?.eminusPass || '').trim();
           if (emUser && emPass) source = `waAccts/${phone}`;
         }
+        // Fallback global SOLO opt-in. Público/multiusuario NO renueva con
+        // credenciales de otro usuario (waConfig/eminusCreds); el usuario debe
+        // registrar eminususer/eminuspass propios. 
+        const allowGlobalEminusFallback = env.EP_ALLOW_GLOBAL_EMINUS_FALLBACK === '1';
         if (!emUser || !emPass) {
-          const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
-          emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
-          emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
-          if (emUser && emPass) source = 'waConfig/eminusCreds';
+          if (!phone) {
+            const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
+            emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
+            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
+            if (emUser && emPass) source = 'waConfig/eminusCreds';
+          } else if (allowGlobalEminusFallback) {
+            const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
+            emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
+            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
+            if (emUser && emPass) source = 'waConfig/eminusCreds';
+          }
         }
         if (!emUser || !emPass) {
           return new Response(JSON.stringify({ ok: false, error: 'credenciales no configuradas en waAccts/<phone> ni waConfig/eminusCreds' }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });

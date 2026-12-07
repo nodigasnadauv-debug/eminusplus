@@ -10,3 +10,5 @@ node_modules/
 .eminus-token
 *.token
 tools/*.local.*
+
+release/

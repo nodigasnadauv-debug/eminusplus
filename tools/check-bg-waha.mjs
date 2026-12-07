@@ -59,28 +59,21 @@ function main() {
   // 1. Constantes internas WAHA
   console.log('\n=== 1. Constantes internas WAHA ===');
   
-  const hasUrlInterno = /WAHA_URL_INTERNO\s*=\s*['"]http:\/\/100\.101\.135\.90:3000['"]/.test(code);
-  if (hasUrlInterno) {
-    allOk &= pass('WAHA_URL_INTERNO = "http://100.101.135.90:3000"');
+  // FEATURE CWS — paquete público: sin IP privada, sin clave WAHA hardcodeada.
+  const hasUrlInterno = /WAHA_URL_INTERNO\s*=/.test(code);
+  if (hasUrlInterno && !/100\.101\.135\.90/.test(code)) {
+    allOk &= pass('WAHA_URL_INTERNO sin IP privada hardcodeada');
   } else {
-    allOk &= fail('WAHA_URL_INTERNO no existe como constante');
-    gaps.push('WAHA_URL_INTERNO (constante)');
+    allOk &= fail('WAHA_URL_INTERNO no existe como constante o contiene IP privada');
+    gaps.push('WAHA_URL_INTERNO (constante pública)');
   }
 
-  const hasKeyInterno = /WAHA_KEY_INTERNO\s*=\s*['"]85b7e205[0-9a-f]+['"]/i.test(code);
-  if (hasKeyInterno) {
-    // Verificar longitud: aceptar entre 32 y 64 hex (clave real de este despliegue: 48)
-    const m = code.match(/WAHA_KEY_INTERNO\s*=\s*['"](85b7e205[0-9a-f]+)['"]/i);
-    const len = m ? m[1].length : 0;
-    if (len >= 32 && len <= 64) {
-      allOk &= pass(`WAHA_KEY_INTERNO (${len} hex, empieza 85b7e205)`);
-    } else {
-      allOk &= fail(`WAHA_KEY_INTERNO longitud inválida: ${len} hex (esperado 32-64)`);
-      gaps.push(`WAHA_KEY_INTERNO longitud ${len} fuera de rango 32-64`);
-    }
+  const hasEmptyKey = /WAHA_KEY_INTERNO\s*=\s*['"]{2}/.test(code);
+  if (hasEmptyKey && !/85b7e205[0-9a-f]+/i.test(code)) {
+    allOk &= pass('WAHA_KEY_INTERNO vacía (sin secretos hardcodeados)');
   } else {
-    allOk &= fail('WAHA_KEY_INTERNO no existe como constante');
-    gaps.push('WAHA_KEY_INTERNO (constante)');
+    allOk &= fail('WAHA_KEY_INTERNO no está vacía o contiene clave hardcodeada');
+    gaps.push('WAHA_KEY_INTERNO secretos');
   }
 
   const hasSessionInterno = /WAHA_SESSION_INTERNO\s*=\s*['"]eminus['"]/.test(code);
