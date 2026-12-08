@@ -12382,12 +12382,9 @@ function __epnGetStep(cfg, accountResp) {
   if (accountResp && accountResp.ok && accountResp.step) {
     return accountResp.step;
   }
-  // 2) Fallback local: sin respuesta del background, deriva con lo que hay en cfg
-  const w = cfg.waha || {};
-  const hasPhone = !!(w.phone && String(w.phone).replace(/\D/g, '').length === 10);
-  const hasToken = !!w.session; // proxy local: si hay session en cfg, asumimos token
-  if (!hasPhone) return 'modos'; // mismo diseño siempre: privacidad + credenciales + número
-  if (!hasToken) return 'code';
+  // 2) Fallback local: sin respuesta del background no se adivina el paso 'code'
+  // (sólo se muestra tras enviar un código de verdad o si el background lo confirma).
+  // Adivinar aquí hacía que a veces pidiera el código y al recargar apareciera bien.
   return 'modos';
 }
 
