@@ -187,6 +187,30 @@ async function fsDeleteByPrefix(env, collection, prefix) {
   return { ok: true, deleted };
 }
 
+// Borra documentos antiguos de una colección según un campo timestamp (p. ej. waRate, waRevoked).
+async function fsPruneByField(env, collection, field, cutoffMs) {
+  const base = fbBase(env); if (!base) return 0;
+  const token = await getFbAccessToken(env); if (!token) return 0;
+  let pageToken = '', deleted = 0, scanned = 0;
+  do {
+    const url = new URL(`${base}/${collection}`);
+    url.searchParams.set('pageSize', '300');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const resp = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+    if (!resp.ok) return deleted;
+    const data = await resp.json().catch(() => ({}));
+    for (const d of data.documents || []) {
+      scanned++;
+      const id = String(d.name || '').split('/').pop();
+      const f = d.fields && d.fields[field];
+      const ts = f ? Number(Object.values(f)[0]) : 0;
+      if (ts && ts < cutoffMs && await fsDelDoc(env, `${collection}/${id}`)) deleted++;
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken && scanned < 3000);
+  return deleted;
+}
+
 // Borra documentos antiguos de una colección cuyos IDs son timestamps (p. ej. waLog).
 async function fsDeleteOlderThan(env, collection, cutoffMs) {
   const base = fbBase(env); if (!base) return 0;
@@ -261,6 +285,12 @@ async function reconcileFailedSends(env, results) {
       }
     }
     if (changed) await fsSetDoc(env, `waSeen/${phone}`, { ...doc, ids, retry, updatedAt: Date.now() });
+    // Tope del mapa de reintentos: no crece sin límite con el tiempo.
+    const retryKeys = Object.keys(retry);
+    if (retryKeys.length > 300) {
+      for (const k of retryKeys.slice(0, retryKeys.length - 300)) delete retry[k];
+      await fsSetDoc(env, `waSeen/${phone}`, { ...doc, ids, retry, updatedAt: Date.now() });
+    }
     // El doc de "ya enviado" se borra sólo mientras queden intentos; al tercero
     // se deja una lápida para que el recordatorio no se repita.
     for (const r of rs) {
@@ -322,6 +352,30 @@ function otpHash(secret, phone, code) {
 }
 const OTP_TTL_MS = 600000;
 const OTP_MAX_TRIES = 5;
+// Cifrado en reposo de la contraseña de Eminus (AES-GCM; clave derivada del secreto del relay).
+async function credKey(secret) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ep-cred:' + secret));
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+async function encryptCred(secret, plain) {
+  if (!plain) return '';
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await credKey(secret);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(String(plain)));
+  const bytes = new Uint8Array(iv.length + ct.byteLength);
+  bytes.set(iv); bytes.set(new Uint8Array(ct), iv.length);
+  return 'v1:' + btoa(String.fromCharCode(...bytes));
+}
+async function decryptCred(secret, enc) {
+  const s = String(enc || '');
+  if (!s.startsWith('v1:')) return '';
+  try {
+    const bytes = Uint8Array.from(atob(s.slice(3)), c => c.charCodeAt(0));
+    const key = await credKey(secret);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    return new TextDecoder().decode(pt);
+  } catch { return ''; }
+}
 function base64url(data) {
   return btoa(JSON.stringify(data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
@@ -706,10 +760,12 @@ export default {
         // Credenciales nuevas O ya guardadas. Una cuenta EXISTENTE puede
         // re-POSTear sólo toggles/recordatorios (onDue/onNew, campana) sin
         // reenviar user/password; merge conserva lo guardado. 
+        const existingPass = String(existing.eminuspass || existing.eminusPass || '').trim()
+          || (existing.eminuspassEnc ? await decryptCred(env.WAHA_RELAY_SECRET, existing.eminuspassEnc) : '');
         const hasCreds =
-          (eminususer && eminuspass) ||
+          (eminususer && (eminuspass || existingPass)) ||
           (eminusToken) ||
-          (String(existing.eminususer || existing.eminusUser || '').trim() && String(existing.eminuspass || existing.eminusPass || '').trim()) ||
+          (String(existing.eminususer || existing.eminusUser || '').trim() && existingPass) ||
           (String(existing.eminusToken || '').trim());
         if (!hasCreds) return new Response(JSON.stringify({ ok: false, error: 'eminususer/eminuspass o eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         // MERGE: no perder campos previos (recordatorios, campanas, toggles,
@@ -723,7 +779,8 @@ export default {
           phone,
           eminusToken: (eminusToken || String(existing.eminusToken || '').trim()).slice(0, 4000),
           eminususer: (eminususer || String(existing.eminususer || existing.eminusUser || '').trim()).slice(0, 120),
-          eminuspass: (eminuspass || String(existing.eminuspass || existing.eminusPass || '').trim()).slice(0, 200),
+          // La contraseña nunca se guarda en claro (AES-GCM en reposo).
+          eminuspassEnc: await encryptCred(env.WAHA_RELAY_SECRET, (eminuspass || existingPass).slice(0, 200)),
           schedule,
           reminders,
           onNew,
@@ -1040,7 +1097,8 @@ export default {
         if (phone) {
           const acct = await fsGetDoc(env, `waAccts/${phone}`);
           emUser = String(acct?.eminususer || acct?.eminusUser || '').trim();
-          emPass = String(acct?.eminuspass || acct?.eminusPass || '').trim();
+          emPass = String(acct?.eminuspass || acct?.eminusPass || '').trim()
+            || (acct?.eminuspassEnc ? await decryptCred(env.WAHA_RELAY_SECRET, acct.eminuspassEnc) : '');
           if (emUser && emPass) source = `waAccts/${phone}`;
         }
         // Fallback global SOLO opt-in. Público/multiusuario NO renueva con
@@ -1051,12 +1109,14 @@ export default {
           if (!phone) {
             const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
             emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
-            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
+            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim()
+              || (doc?.eminuspassEnc ? await decryptCred(env.WAHA_RELAY_SECRET, doc.eminuspassEnc) : '');
             if (emUser && emPass) source = 'waConfig/eminusCreds';
           } else if (allowGlobalEminusFallback) {
             const doc = await fsGetDoc(env, 'waConfig/eminusCreds');
             emUser = String(doc?.eminususer || doc?.eminusUser || '').trim();
-            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim();
+            emPass = String(doc?.eminuspass || doc?.eminusPass || '').trim()
+              || (doc?.eminuspassEnc ? await decryptCred(env.WAHA_RELAY_SECRET, doc.eminuspassEnc) : '');
             if (emUser && emPass) source = 'waConfig/eminusCreds';
           }
         }
@@ -1159,6 +1219,9 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         if (!ok1 || !ok2) console.warn('[cycle-done] write failed', { ok1, ok2 });
         // Retención: los logs con número de teléfono no se guardan para siempre.
         try { await fsDeleteOlderThan(env, 'waLog', Date.now() - 7 * 86400000); } catch {}
+        // TTL de contadores y revocaciones (waRevoked se conserva 31 días: los tokens duran 30).
+        try { await fsPruneByField(env, 'waRate', 'updatedAt', Date.now() - 30 * 86400000); } catch {}
+        try { await fsPruneByField(env, 'waRevoked', 'at', Date.now() - 31 * 86400000); } catch {}
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });

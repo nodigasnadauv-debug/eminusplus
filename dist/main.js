@@ -10038,11 +10038,11 @@ function renderActivities(bearerToken, container, loaderContainer, loader) {
         <div class="d-flex flex-column">
           <div class="activity-header d-flex justify-content-between align-items-center">
             <h6 class="font-weight-bold mb-0 text-primary">
-              ${activity.course || 'Curso'}
+              ${epWaHtmlEsc(activity.course || 'Curso')}
             </h6>
           </div>
-          <p class="activity-title">${activity.titulo}</p>
-          <small class="text-muted">Valor: ${activity.valor || 'No especificado'} puntos</small>
+          <p class="activity-title">${epWaHtmlEsc(activity.titulo)}</p>
+          <small class="text-muted">Valor: ${epWaHtmlEsc(activity.valor || 'No especificado')} puntos</small>
           <div class="activity-date-time">
             <span class="activity-date">${dateStr}</span>
             <span class="activity-time">${timeStr}</span>
