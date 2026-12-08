@@ -540,6 +540,35 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
+    // WA Relay — Seen: la extensión marca como vistas las actividades que ya
+    // mostró en Eminus, para que el ciclo no las avise por WhatsApp.
+    if (url.pathname === "/api/wa/seen" && req.method === "POST") {
+      try {
+        const token = req.headers.get('X-EP-Token') || '';
+        const secret = env.WAHA_RELAY_SECRET;
+        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const payload = token ? await verifyToken(secret, token) : null;
+        if (!payload || !payload.phone) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        const body = await req.json().catch(() => ({}));
+        const keys = (Array.isArray(body.keys) ? body.keys : [])
+          .map(k => String(k || '').trim())
+          .filter(k => /^\d+:\S+$/.test(k) && k.length <= 200)
+          .slice(0, 500);
+        if (!keys.length) return new Response(JSON.stringify({ ok: false, error: 'keys requeridas' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        const phone = payload.phone;
+        const doc = (await fsGetDoc(env, `waSeen/${phone}`)) || {};
+        const set = new Set(Array.isArray(doc.ids) ? doc.ids : []);
+        const before = set.size;
+        for (const k of keys) set.add(k);
+        const ids = [...set].slice(-2000);
+        const ok = await fsSetDoc(env, `waSeen/${phone}`, { ids, updatedAt: Date.now() });
+        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true, added: set.size - before, total: ids.length }), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
     // WA Relay — Account: guarda cuenta con schedule, reminders y dos interruptores onNew/onDue
     if (url.pathname === "/api/wa/account" && req.method === "POST") {
       try {

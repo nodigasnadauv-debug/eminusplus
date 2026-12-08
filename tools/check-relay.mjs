@@ -27,7 +27,7 @@ function flunk(msg) { console.log(`❌ FAIL: ${msg}`); fail++; }
 function gap(msg) { console.log(`⚠️  GAP: ${msg}`); gaps.push(msg); }
 
 // 1. worker.js contiene las rutas: enroll, verify, send, status, reminder, reminder-del, reminders
-const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status', '/api/wa/reminder', '/api/wa/reminder-del', '/api/wa/reminders'];
+const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status', '/api/wa/reminder', '/api/wa/reminder-del', '/api/wa/reminders', '/api/wa/seen'];
 for (const r of requiredRoutes) {
   if (worker.includes(r)) pass(`worker.js tiene ruta ${r}`);
   else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03/H01 en vuelo)`);
@@ -251,6 +251,11 @@ if (/for \(const rem of reminders\)[\s\S]{0,2500}?estadoEntrega/.test(worker)) p
 else gap('Recordatorios NO descuentan tareas entregadas');
 if (worker.includes('function isPendingActivity') && worker.includes('.filter(isPendingActivity)')) pass('waRaw guarda sólo actividades pendientes (no entregadas)');
 else gap('waRaw NO filtra actividades entregadas');
+const mainEarly = read(path.join(ROOT, 'dist', 'main.js'));
+if (mainEarly.includes('__ep_markSeenFromActivities') && bg.includes("message.action === 'epWaMarkSeen'")) pass('Tareas vistas en Eminus se marcan en el relay (no se avisan)');
+else gap('Tareas vistas en Eminus NO se marcan en el relay');
+if (worker.includes('`waSeen/${phone}`')) pass('Relay escribe waSeen/<phone>');
+else gap('Relay NO escribe waSeen/<phone>');
 
 // 8. worker.js NO usa el formato viejo en /api/wa/send
 const oldFormatPatterns = ['• {titulo}', '— {curso} — vence {vence}'];

@@ -10899,11 +10899,34 @@ function __ep_applyViewMode() {
   } catch (e) { try { console.warn('[EP] applyViewMode', e); } catch {} }
 }
 
+// Sincroniza con el relay las tareas ya vistas en Eminus: si el usuario ya las vio
+// en la página, no debe recibirlas por WhatsApp. Throttle 5 min + firma anti-spam.
+function __ep_markSeenFromActivities(activities) {
+  try {
+    const arr = Array.isArray(activities) ? activities : [];
+    if (!arr.length) return;
+    const now = Date.now();
+    const prev = window.__epSeenSync || { at: 0, sig: '' };
+    if (now - prev.at < 5 * 60 * 1000) return;
+    const keys = arr
+      .filter(a => { const e = String(a?.estadoEntrega || a?.status || '').trim(); return !e || e.toLowerCase() === 'pendiente'; })
+      .map(a => `${a?.idActividad ?? a?.id ?? ''}:${a?.fechaTermino || a?.fechaEntrega || a?.dueDate || ''}`)
+      .filter(k => /^\d+:.+/.test(k));
+    const unique = [...new Set(keys)];
+    if (!unique.length) return;
+    const sig = unique.slice().sort().join('|');
+    if (sig === prev.sig) return;
+    window.__epSeenSync = { at: now, sig };
+    chrome.runtime.sendMessage({ action: 'epWaMarkSeen', keys: unique }, () => { void chrome.runtime.lastError; });
+  } catch {}
+}
+
 async function renderActivitiesList(activities) {
   const activitiesList = document.querySelector('.acts-list');
   const contentBody = document.querySelector('.content-body.ep-skeleton-layer');
   const skeletonCards = contentBody ? contentBody.querySelector('.skeleton-cards') : null;
   if (!activitiesList) return;
+  __ep_markSeenFromActivities(activities);
   // FIX bucle-animacion: si la MISMA lista de tareas ya está pintada (mismos ids+fechas,
   // tarjetas .act-item.activity visibles y sin skeleton), NO reconstruir el DOM. Los
   // re-renders repetidos (retry de refresh vacío cada 6s, relanzamiento por skeleton
