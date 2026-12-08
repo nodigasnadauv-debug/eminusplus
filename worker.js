@@ -208,6 +208,52 @@ async function wahaBaseAsync(env) {
   const stored = await fsGetDoc(env, 'waConfig/tunnel');
   return stored?.url || null;
 }
+// Reconcilia envíos fallidos reportados por la VM: reintenta hasta 3 veces y al
+// tercer fallo deja la tarea/recordatorio como enviado para no repetirlo indefinidamente.
+// El contador vive en waSeen/<phone>.retry (clave = tarea o firedKey).
+async function reconcileFailedSends(env, results) {
+  const list = Array.isArray(results) ? results : [];
+  const MAX = 3;
+  const byPhone = new Map();
+  for (const r of list) {
+    if (!r || !r.phone) continue;
+    const phone = normalizePhoneMX(r.phone) || String(r.phone);
+    if (!byPhone.has(phone)) byPhone.set(phone, []);
+    byPhone.get(phone).push(r);
+  }
+  for (const [phone, rs] of byPhone) {
+    const doc = (await fsGetDoc(env, `waSeen/${phone}`)) || {};
+    const ids = Array.isArray(doc.ids) ? [...doc.ids] : [];
+    const retry = (doc.retry && typeof doc.retry === 'object' && !Array.isArray(doc.retry)) ? { ...doc.retry } : {};
+    let changed = false;
+    for (const r of rs) {
+      const seenKeys = Array.isArray(r.seenKeys) ? r.seenKeys.map(String).filter(Boolean) : [];
+      const firedKey = r.firedKey ? String(r.firedKey) : '';
+      for (const k of seenKeys) {
+        if (r.ok) { if (retry[k] !== undefined) { delete retry[k]; changed = true; } continue; }
+        const n = Number(retry[k] || 0) + 1;
+        retry[k] = n; changed = true;
+        // Mientras queden intentos se quita de vistas; al tercero se deja (no más reintentos).
+        if (n < MAX) { const i = ids.indexOf(k); if (i >= 0) ids.splice(i, 1); }
+        else if (!ids.includes(k)) ids.push(k);
+      }
+      if (firedKey) {
+        if (r.ok) { if (retry[firedKey] !== undefined) { delete retry[firedKey]; changed = true; } continue; }
+        retry[firedKey] = Number(retry[firedKey] || 0) + 1; changed = true;
+      }
+    }
+    if (changed) await fsSetDoc(env, `waSeen/${phone}`, { ...doc, ids, retry, updatedAt: Date.now() });
+    // El doc de "ya enviado" se borra sólo mientras queden intentos; al tercero
+    // se deja una lápida para que el recordatorio no se repita.
+    for (const r of rs) {
+      if (r.ok || !r.firedKey) continue;
+      const n = Number(retry[r.firedKey] || 0);
+      if (n < MAX) await fsDelDoc(env, r.firedKey);
+      else await fsSetDoc(env, r.firedKey, { attempts: n, failedAt: Date.now(), abandoned: true });
+    }
+  }
+}
+
 function normalizePhoneMX(phone) {
   const d = String(phone || '').replace(/\D/g, '');
   if (d.length === 10) return '521' + d;
@@ -794,7 +840,7 @@ export default {
                     if (!alreadyFired) {
                       await fsSetDoc(env, firedKey, { firedAt: now });
                       const vence = formatVence(fechaTermino, mexicoTZ);
-                      queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }]), items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }] });
+                      queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }]), items: [{ titulo: act.titulo || act.nombre || 'Actividad', curso: act.curso, vence }], firedKey });
                     }
                   }
                 }
@@ -819,7 +865,7 @@ export default {
                     if (pending.length) {
                       await fsSetDoc(env, todayKey, { firedAt: now });
                       const items = pending.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
-                      queue.push({ phone, kind: 'digest', text: buildWaText('digest', items), items });
+                      queue.push({ phone, kind: 'digest', text: buildWaText('digest', items), items, firedKey: todayKey });
                     }
                   }
                 }
@@ -841,11 +887,11 @@ export default {
             const alreadyFired = await fsGetDoc(env, firedKey);
             if (alreadyFired) continue;
             await fsSetDoc(env, firedKey, { firedAt: now });
-            queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }]), items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }] });
+            queue.push({ phone, kind: 'due', text: buildWaText('due', [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }]), items: [{ titulo: titulo || text, curso: curso || 'Recordatorio', vence: time ? 'hoy ' + time : 'recordatorio' }], firedKey });
           }
           if (onNew && newActivities.length) {
             const items = newActivities.map(a => ({ titulo: a.titulo || a.nombre || 'Actividad', curso: a.curso, vence: formatVence(a.fechaTermino || a.fechaEntrega || a.dueDate || '', mexicoTZ) }));
-            queue.push({ phone, kind: 'event', text: buildWaText('event', items), items });
+            queue.push({ phone, kind: 'event', text: buildWaText('event', items), items, seenKeys: newActivities.map(a => a.key) });
           }
         }
         return new Response(JSON.stringify({ ok: true, queue, debug: { nowMX: new Date(now).toLocaleTimeString('es-MX', { timeZone: mexicoTZ, hour12: false, hour: '2-digit', minute: '2-digit' }), nowDay: new Date(now).getDay(), accounts: accounts.length, remindersFound: acctReminderCount, dataUpdatedAt: lastRawDoc?.updatedAt || null, activitiesCount: lastActivitiesCount } }), { headers: { ...cors, "Content-Type": "application/json" } });
@@ -1030,6 +1076,7 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         }
         const body = await req.json().catch(() => ({}));
         const results = Array.isArray(body.results) ? body.results : [];
+        try { await reconcileFailedSends(env, results); } catch (e) { console.warn('[cycle-done] reconcile failed', e.message || String(e)); }
         const logEntry = { ts: Date.now(), results };
         const ok1 = await fsSetDoc(env, 'waLog/' + Date.now(), logEntry);
         const ok2 = await fsSetDoc(env, 'waConfig/lastcycle', logEntry);

@@ -196,15 +196,16 @@ async function runCycleOnce() {
   const results = []; let ok = 0, fail = 0;
   for (const item of queue) {
     const { phone, text } = item;
-    if (!phone || !text) { results.push({ phone: phone || 'unknown', ok: false, error: 'phone o text faltante' }); fail++; continue; }
+    const meta = { seenKeys: Array.isArray(item.seenKeys) ? item.seenKeys : [], firedKey: item.firedKey || '' };
+    if (!phone || !text) { results.push({ phone: phone || 'unknown', ok: false, error: 'phone o text faltante', ...meta }); fail++; continue; }
     try {
       const sendRes = await fetchWithTimeout(`${env.WAHA_URL}/api/sendText`, {
         method: 'POST', headers: { 'X-Api-Key': env.WAHA_API_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ session: 'eminus', chatId: `${phone}@c.us`, text })
       }, 15000);
-      if (sendRes.ok) { results.push({ phone, ok: true }); ok++; }
-      else { results.push({ phone, ok: false, error: `WAHA ${sendRes.status}` }); fail++; }
-    } catch (e) { results.push({ phone, ok: false, error: e.message }); fail++; }
+      if (sendRes.ok) { results.push({ phone, ok: true, ...meta }); ok++; }
+      else { results.push({ phone, ok: false, error: `WAHA ${sendRes.status}`, ...meta }); fail++; }
+    } catch (e) { results.push({ phone, ok: false, error: e.message, ...meta }); fail++; }
   }
 
   await relayPost(env, '/api/wa/cycle-done', { results }, true);

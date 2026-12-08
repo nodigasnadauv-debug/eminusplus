@@ -254,6 +254,11 @@ else gap('waRaw NO filtra actividades entregadas');
 const mainEarly = read(path.join(ROOT, 'dist', 'main.js'));
 if (mainEarly.includes('__ep_markSeenFromActivities') && bg.includes("message.action === 'epWaMarkSeen'")) pass('Tareas vistas en Eminus se marcan en el relay (no se avisan)');
 else gap('Tareas vistas en Eminus NO se marcan en el relay');
+if (worker.includes('function reconcileFailedSends') && worker.includes('seenKeys') && worker.includes("retry[k]")) pass('Envíos fallidos se reintentan hasta 3 veces y luego se dan por vistos');
+else gap('Envíos fallidos NO se reconcilian con reintento limitado');
+const vmCycleSrc = read(path.join(ROOT, 'tools', 'vm-cycle-all.mjs'));
+if (vmCycleSrc.includes('seenKeys') && vmCycleSrc.includes('firedKey')) pass('La VM reporta claves de cada envío para reconciliar');
+else gap('La VM NO reporta claves de cada envío');
 if (worker.includes('`waSeen/${phone}`')) pass('Relay escribe waSeen/<phone>');
 else gap('Relay NO escribe waSeen/<phone>');
 
