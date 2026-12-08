@@ -255,6 +255,8 @@ const mainEarly = read(path.join(ROOT, 'dist', 'main.js'));
 const stepFn = mainEarly.slice(mainEarly.indexOf('function __epnGetStep'), mainEarly.indexOf('function __epnPaintStep'));
 if (stepFn && !stepFn.includes("return 'code'")) pass('Sin respuesta del background no se adivina el paso de código');
 else gap('Fallback adivina el paso de código');
+if (mainEarly.includes('maybeSent') && mainEarly.includes('Puede que el código ya se haya enviado')) pass('Timeout de OTP se trata como posible envío exitoso');
+else gap('Timeout de OTP NO se trata como posible envío exitoso');
 if (mainEarly.includes('__ep_markSeenFromActivities') && bg.includes("message.action === 'epWaMarkSeen'")) pass('Tareas vistas en Eminus se marcan en el relay (no se avisan)');
 else gap('Tareas vistas en Eminus NO se marcan en el relay');
 if (worker.includes('function reconcileFailedSends') && worker.includes('seenKeys') && worker.includes("retry[k]")) pass('Envíos fallidos se reintentan hasta 3 veces y luego se dan por vistos');
@@ -262,7 +264,7 @@ else gap('Envíos fallidos NO se reconcilian con reintento limitado');
 const authUses = (worker.match(/authUserRequest\(env, req/g) || []).length;
 if (authUses >= 8) pass(`Rutas de usuario validan token (${authUses} usos)`);
 else gap(`Sólo ${authUses} rutas validan token (esperado >= 8)`);
-for (const s of ['waRevoked/', 'seenInitialized', 'trimAct', "new Date(dueMs).toISOString().slice(0, 10)", 'waRate/', 'windowStart', 'sentInHour', 'fsDeleteOlderThan', '7 * 86400000', 'function capReminders', 'MAX_REMINDERS', 'sanitizeSchedule', 'actCount', 'ip_', 'eminuspassEnc', 'encryptCred', 'decryptCred', 'fsPruneByField', 'retryKeys.length > 300', 'maybeSent', 'Puede que el código ya se haya enviado']) {
+for (const s of ['waRevoked/', 'seenInitialized', 'trimAct', "new Date(dueMs).toISOString().slice(0, 10)", 'waRate/', 'windowStart', 'sentInHour', 'fsDeleteOlderThan', '7 * 86400000', 'function capReminders', 'MAX_REMINDERS', 'sanitizeSchedule', 'actCount', 'ip_', 'eminuspassEnc', 'encryptCred', 'decryptCred', 'fsPruneByField', 'retryKeys.length > 300']) {
   if (worker.includes(s)) pass(`Endurecimiento del relay incluye: "${s}"`);
   else gap(`Endurecimiento del relay NO incluye: "${s}"`);
 }
