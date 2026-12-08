@@ -12963,6 +12963,7 @@ function __epWaHandleClick(btn, id) {
           let msg = 'No se pudo, intentá de nuevo';
           if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
           else if (err === 'invalid_number' || err === 'not_on_whatsapp' || err === 'inexistente') msg = 'Ese número no tiene WhatsApp';
+          else if (err) msg = err; // mensaje real del relay (espera, límite, red…)
           setStatus(msg, 'error');
         }
         try{ navigator.vibrate?.(10); }catch{}
