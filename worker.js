@@ -286,6 +286,25 @@ function isPendingActivity(a) {
   const estado = String((a && (a.estadoEntrega || a.status)) || '').trim().toLowerCase();
   return !estado || estado === 'pendiente';
 }
+// Topes anti-abuso de la cuenta: documento acotado y ciclo barato.
+const MAX_REMINDERS = 100;
+function capReminders(list) {
+  return (Array.isArray(list) ? list : [])
+    .slice(0, MAX_REMINDERS)
+    .map(r => ({
+      idActividad: String(r?.idActividad ?? '').slice(0, 40),
+      thresholdHours: Number(r?.thresholdHours) || 24,
+      mode: String(r?.mode || 'due').slice(0, 12),
+    }))
+    .filter(r => r.idActividad);
+}
+function sanitizeSchedule(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.time || '')) ? String(s.time) : '08:00';
+  const daysRaw = String(s.days || '1,2,3,4,5').replace(/[^0-6,]/g, '').replace(/,+/g, ',').replace(/^,|,$/g, '').slice(0, 20);
+  const days = /\d/.test(daysRaw) ? daysRaw : '1,2,3,4,5';
+  return { mode: String(s.mode || 'event').slice(0, 12), time, days };
+}
 async function hmacSHA256Hex(secret, data) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
@@ -638,6 +657,13 @@ export default {
           .slice(0, 500);
         if (!list.length) return new Response(JSON.stringify({ ok: false, error: 'activities requeridas' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const phone = auth.phone;
+        // Contador durable de escrituras (anti-abuso de costo/latencia).
+        const actRl = (await fsGetDoc(env, `waRate/${phone}`)) || {};
+        const nowAct = Date.now();
+        let actStart = Number(actRl.actStart || 0), actCount = Number(actRl.actCount || 0);
+        if (nowAct - actStart >= 3600000) { actStart = nowAct; actCount = 0; }
+        if (actCount >= 60) return new Response(JSON.stringify({ ok: false, error: 'demasiadas sincronizaciones, espera un rato' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        await fsSetDoc(env, `waRate/${phone}`, { ...actRl, actStart, actCount: actCount + 1, updatedAt: nowAct });
         const keyOf = a => `${a.idActividad}:${a.fechaTermino}`;
         // Merge con lo ya descargado por la VM (no se pierden otros cursos).
         const rawDoc = (await fsGetDoc(env, `waRaw/${phone}`)) || {};
@@ -688,15 +714,16 @@ export default {
         if (!hasCreds) return new Response(JSON.stringify({ ok: false, error: 'eminususer/eminuspass o eminusToken requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         // MERGE: no perder campos previos (recordatorios, campanas, toggles,
         // credenciales, programación) cuando la extensión re-pushea la cuenta.
-        const schedule = body.schedule ?? existing.schedule ?? {};
-        const reminders = Array.isArray(body.reminders) ? body.reminders : (Array.isArray(existing.reminders) ? existing.reminders : []);
+        // Con topes anti-abuso: documento acotado y ciclo barato.
+        const schedule = sanitizeSchedule(body.schedule ?? existing.schedule ?? {});
+        const reminders = capReminders(Array.isArray(body.reminders) ? body.reminders : existing.reminders);
         const onNew = body.onNew === undefined ? Boolean(existing.onNew) : Boolean(body.onNew);
         const onDue = body.onDue === undefined ? Boolean(existing.onDue) : Boolean(body.onDue);
         const account = {
           phone,
-          eminusToken: eminusToken || String(existing.eminusToken || '').trim(),
-          eminususer: eminususer || String(existing.eminususer || existing.eminusUser || '').trim(),
-          eminuspass: eminuspass || String(existing.eminuspass || existing.eminusPass || '').trim(),
+          eminusToken: (eminusToken || String(existing.eminusToken || '').trim()).slice(0, 4000),
+          eminususer: (eminususer || String(existing.eminususer || existing.eminusUser || '').trim()).slice(0, 120),
+          eminuspass: (eminuspass || String(existing.eminuspass || existing.eminusPass || '').trim()).slice(0, 200),
           schedule,
           reminders,
           onNew,
@@ -1187,6 +1214,17 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const secret = env.WAHA_RELAY_SECRET;
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        // Límite durable por IP (hash) para el endpoint abierto de OTP.
+        const ipRaw = String(req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '').split(',')[0].trim();
+        if (ipRaw) {
+          const ipHash = (await hmacSHA256Hex(secret, 'ip:' + ipRaw)).slice(0, 24);
+          const ipDoc = (await fsGetDoc(env, `waRate/ip_${ipHash}`)) || {};
+          const nowIp = Date.now();
+          let ipStart = Number(ipDoc.start || 0), ipCount = Number(ipDoc.count || 0);
+          if (nowIp - ipStart >= 3600000) { ipStart = nowIp; ipCount = 0; }
+          if (ipCount >= 10) return new Response(JSON.stringify({ ok: false, error: 'demasiadas solicitudes, espera un rato' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+          await fsSetDoc(env, `waRate/ip_${ipHash}`, { start: ipStart, count: ipCount + 1, updatedAt: nowIp });
+        }
         const otp = randomOTP();
         // Límite durable (no depende de la instancia): 1 min entre envíos y 3 por hora.
         const prevOtp = await fsGetDoc(env, `waOtp/${phone}`);
