@@ -120,7 +120,7 @@ const accStatusIdx = bg.indexOf("message.action === 'epWaAccountStatus'");
 if (accStatusIdx === -1) {
   check('epWaAccountStatus handler existe', false, 'FAIL');
 } else {
-  const handler = bg.slice(accStatusIdx, accStatusIdx + 1200);
+  const handler = bg.slice(accStatusIdx, accStatusIdx + 2200);
   check('devuelve "registered"', handler.includes('registered'));
   check('devuelve "account"', handler.includes('account'));
   check('devuelve "hasEminusToken"', handler.includes('hasEminusToken'));

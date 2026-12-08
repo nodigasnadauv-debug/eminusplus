@@ -289,10 +289,32 @@ function base64url(data) {
   return btoa(JSON.stringify(data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
 async function makeToken(secret, phone) {
-  const payload = { phone, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
+  const payload = { phone, iat: Date.now(), exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
   const p = base64url(payload);
   const sig = await hmacSHA256Hex(secret, p);
   return p + '.' + sig;
+}
+// Autoriza peticiones de usuario: token válido, no revocado y (si se indica)
+// el mismo teléfono. Devuelve { phone } o { resp } con el error listo.
+async function authUserRequest(env, req, cors, phone) {
+  const jsonHeaders = { ...cors, "Content-Type": "application/json" };
+  const secret = env.WAHA_RELAY_SECRET;
+  if (!secret) return { resp: new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: jsonHeaders }) };
+  let token = req.headers.get('X-EP-Token') || '';
+  if (!token) {
+    try { token = String((await req.clone().json()).token || ''); } catch {}
+  }
+  const payload = token ? await verifyToken(secret, token) : null;
+  if (!payload || !payload.phone) return { resp: new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: jsonHeaders }) };
+  // Revocación tras "Eliminar mis datos": los tokens emitidos antes dejan de valer.
+  if (env.FIREBASE_SERVICE_ACCOUNT) {
+    const revoked = await fsGetDoc(env, `waRevoked/${payload.phone}`);
+    if (revoked && Number(revoked.at || 0) > Number(payload.iat || 0)) {
+      return { resp: new Response(JSON.stringify({ ok: false, error: 'sesión revocada, verifica tu número de nuevo', relink: true }), { status: 401, headers: jsonHeaders }) };
+    }
+  }
+  if (phone && phone !== payload.phone) return { resp: new Response(JSON.stringify({ ok: false, error: 'no autorizado para este número' }), { status: 403, headers: jsonHeaders }) };
+  return { phone: payload.phone };
 }
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -564,13 +586,10 @@ export default {
     // Borra número, credenciales, sesión, datos de Eminus y recordatorios del usuario.
     if (url.pathname === "/api/wa/delete-data" && req.method === "POST") {
       try {
-        const token = req.headers.get('X-EP-Token') || '';
-        const secret = env.WAHA_RELAY_SECRET;
-        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const payload = token ? await verifyToken(secret, token) : null;
-        if (!payload || !payload.phone) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const auth = await authUserRequest(env, req, cors);
+        if (auth.resp) return auth.resp;
         if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const phone = payload.phone;
+        const phone = auth.phone;
         let docs = 0;
         for (const p of [`waAccts/${phone}`, `waSessions/${phone}`, `waRaw/${phone}`, `waSeen/${phone}`, `waOtp/${phone}`]) {
           if (await fsDelDoc(env, p)) docs++;
@@ -581,6 +600,8 @@ export default {
           if (r?.id && await fsDelDoc(env, `waRems/${phone}_${r.id}`)) rems++;
         }
         const fired = await fsDeleteByPrefix(env, 'waRemFired', phone + '_');
+        // Revoca los tokens emitidos hasta ahora (el doc se conserva a propósito).
+        await fsSetDoc(env, `waRevoked/${phone}`, { at: Date.now() });
         return new Response(JSON.stringify({ ok: true, deleted: { docs, rems, fired: fired.deleted } }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
@@ -591,11 +612,8 @@ export default {
     // waSeen/<phone> para que el ciclo no las vuelva a avisar por WhatsApp.
     if (url.pathname === "/api/wa/activities" && req.method === "POST") {
       try {
-        const token = req.headers.get('X-EP-Token') || '';
-        const secret = env.WAHA_RELAY_SECRET;
-        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const payload = token ? await verifyToken(secret, token) : null;
-        if (!payload || !payload.phone) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const auth = await authUserRequest(env, req, cors);
+        if (auth.resp) return auth.resp;
         if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const body = await req.json().catch(() => ({}));
         const list = (Array.isArray(body.activities) ? body.activities : [])
@@ -609,7 +627,7 @@ export default {
           .filter(a => a.idActividad && a.fechaTermino && isPendingActivity(a))
           .slice(0, 500);
         if (!list.length) return new Response(JSON.stringify({ ok: false, error: 'activities requeridas' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const phone = payload.phone;
+        const phone = auth.phone;
         const keyOf = a => `${a.idActividad}:${a.fechaTermino}`;
         // Merge con lo ya descargado por la VM (no se pierden otros cursos).
         const rawDoc = (await fsGetDoc(env, `waRaw/${phone}`)) || {};
@@ -636,6 +654,9 @@ export default {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        // Sólo el dueño del número (token del relay) puede modificar su cuenta.
+        const auth = await authUserRequest(env, req, cors, phone);
+        if (auth.resp) return auth.resp;
         // FEATURE MT — multi-tenant por número: credenciales de Eminus por usuario
         // (eminususer + eminuspass). Eminus token legacy (JWT) sigue aceptado como
         // fallback, pero no se exige. NUNCA se devuelven contraseñas.
@@ -686,6 +707,9 @@ export default {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        // Sólo el dueño del número puede borrar su cuenta.
+        const auth = await authUserRequest(env, req, cors, phone);
+        if (auth.resp) return auth.resp;
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
@@ -702,8 +726,10 @@ export default {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const token = String(body.token || '').trim();
-        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        // El token identifica al dueño; el teléfono del cuerpo debe coincidir.
+        const auth = await authUserRequest(env, req, cors, phone);
+        if (auth.resp) return auth.resp;
+        const ownerPhone = auth.phone;
         const timeRaw = String(body.time || '').trim();
         const tm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(timeRaw);
         if (!tm) return new Response(JSON.stringify({ ok: false, error: 'hora inválida (HH:MM 00:00-23:59)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
@@ -719,9 +745,9 @@ export default {
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const id = reminderId(phone, time, text);
-        const rem = { id, phone, time, days, text, titulo, curso, createdAt: Date.now() };
-        const ok = await fsSetDoc(env, `waRems/${phone}_${id}`, rem);
+        const id = reminderId(ownerPhone, time, text);
+        const rem = { id, phone: ownerPhone, time, days, text, titulo, curso, createdAt: Date.now() };
+        const ok = await fsSetDoc(env, `waRems/${ownerPhone}_${id}`, rem);
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar el recordatorio' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true, id }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
@@ -735,14 +761,15 @@ export default {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const token = String(body.token || '').trim();
-        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
+        const auth = await authUserRequest(env, req, cors, phone);
+        if (auth.resp) return auth.resp;
+        const ownerPhone = auth.phone;
         const id = String(body.id || '').trim();
         if (!id) return new Response(JSON.stringify({ ok: false, error: 'id requerido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
-        const ok = await fsDelDoc(env, `waRems/${phone}_${id}`);
+        const ok = await fsDelDoc(env, `waRems/${ownerPhone}_${id}`);
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo borrar' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
@@ -752,13 +779,9 @@ export default {
     // WA Relay — List Reminders
     if (url.pathname === "/api/wa/reminders" && req.method === "GET") {
       try {
-        const token = req.headers.get('X-EP-Token') || '';
-        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
-        const secret = env.WAHA_RELAY_SECRET;
-        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const payload = await verifyToken(secret, token);
-        if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido' }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
-        const phone = payload.phone;
+        const auth = await authUserRequest(env, req, cors);
+        if (auth.resp) return auth.resp;
+        const phone = auth.phone;
         if (!env.FIREBASE_SERVICE_ACCOUNT) {
           return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         }
@@ -801,6 +824,9 @@ export default {
             curso: (courses.find(c => String(c.idCurso) === String(a.idCurso)) || {}).nombre || 'Sin nombre'
           }));
           const seenDoc = await fsGetDoc(env, `waSeen/${phone}`);
+          // Línea base: si nunca se ha guardado nada (cuenta nueva o datos borrados),
+          // este primer ciclo sólo siembra lo ya existente y no avisa todo el historial.
+          const seenInitialized = !!(seenDoc && Array.isArray(seenDoc.ids) && seenDoc.ids.length);
           const seenSet = new Set(seenDoc?.ids || []);
           const newActivities = [];
           for (const act of allActivities) {
@@ -816,8 +842,9 @@ export default {
               seenSet.add(key);
             }
           }
-          if (newActivities.length) {
-            const okSeen = await fsSetDoc(env, `waSeen/${phone}`, { ids: [...seenSet] });
+          if (!seenInitialized) newActivities.length = 0;
+          if (newActivities.length || !seenInitialized) {
+            const okSeen = await fsSetDoc(env, `waSeen/${phone}`, { ids: [...seenSet], updatedAt: Date.now() });
             if (!okSeen) console.warn('[cycle] waSeen write failed for', phone);
           }
           if (onDue) {
@@ -835,7 +862,7 @@ export default {
                   if (isNaN(dueMs) || dueMs <= now) continue;
                   const diffHours = (dueMs - now) / 3600000;
                   if (diffHours <= thresholdHours && diffHours > 0) {
-                    const firedKey = `waRemFired/${phone}_${idActividad}_${thresholdHours}`;
+                    const firedKey = `waRemFired/${phone}_${idActividad}_${thresholdHours}_${new Date(dueMs).toISOString().slice(0, 10)}`;
                     const alreadyFired = await fsGetDoc(env, firedKey);
                     if (!alreadyFired) {
                       await fsSetDoc(env, firedKey, { firedAt: now });
@@ -1051,8 +1078,20 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const courses = Array.isArray(body.courses) ? body.courses : [];
-        const activities = (Array.isArray(body.activities) ? body.activities : []).filter(isPendingActivity);
+        const courses = (Array.isArray(body.courses) ? body.courses : []).slice(0, 200);
+        // Recorta cada actividad a lo que el ciclo usa (evita acercarse al límite de 1 MiB por doc).
+        const trimAct = (a) => ({
+          idActividad: a.idActividad ?? a.id ?? null,
+          titulo: a.titulo || a.nombre || '',
+          curso: a.curso || '',
+          fechaTermino: a.fechaTermino || a.fechaEntrega || a.dueDate || '',
+          estadoEntrega: a.estadoEntrega || a.status || '',
+        });
+        const activities = (Array.isArray(body.activities) ? body.activities : [])
+          .filter(isPendingActivity)
+          .map(trimAct)
+          .filter(a => a.idActividad != null && a.fechaTermino)
+          .slice(0, 800);
         const ok = await fsSetDoc(env, `waRaw/${phone}`, { courses, activities, updatedAt: Date.now() });
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar los datos' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
@@ -1200,16 +1239,12 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
     // WA Relay — Send
     if (url.pathname === "/api/wa/send" && req.method === "POST") {
       try {
+        const auth = await authUserRequest(env, req, cors);
+        if (auth.resp) return auth.resp;
         const body = await req.json().catch(() => ({}));
-        const token = String(body.token || '').trim();
         const kind = String(body.kind || '').trim();
         const items = Array.isArray(body.items) ? body.items : [];
-        if (!token) return new Response(JSON.stringify({ ok: false, error: 'token requerido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
-        const secret = env.WAHA_RELAY_SECRET;
-        if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado', relink: true }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        const payload = await verifyToken(secret, token);
-        if (!payload) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
-        const phone = payload.phone;
+        const phone = auth.phone;
         const rlH = checkRateLimit(_waSendHourLimit, phone, 30, 3600000);
         if (!rlH.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite horario alcanzado (30/h)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         const rlD = checkRateLimit(_waSendDayLimit, phone, 200, 86400000);

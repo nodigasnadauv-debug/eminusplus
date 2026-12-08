@@ -259,6 +259,17 @@ if (mainEarly.includes('__ep_markSeenFromActivities') && bg.includes("message.ac
 else gap('Tareas vistas en Eminus NO se marcan en el relay');
 if (worker.includes('function reconcileFailedSends') && worker.includes('seenKeys') && worker.includes("retry[k]")) pass('Envíos fallidos se reintentan hasta 3 veces y luego se dan por vistos');
 else gap('Envíos fallidos NO se reconcilian con reintento limitado');
+const authUses = (worker.match(/authUserRequest\(env, req/g) || []).length;
+if (authUses >= 8) pass(`Rutas de usuario validan token (${authUses} usos)`);
+else gap(`Sólo ${authUses} rutas validan token (esperado >= 8)`);
+for (const s of ['waRevoked/', 'seenInitialized', 'trimAct', "new Date(dueMs).toISOString().slice(0, 10)"]) {
+  if (worker.includes(s)) pass(`Endurecimiento del relay incluye: "${s}"`);
+  else gap(`Endurecimiento del relay NO incluye: "${s}"`);
+}
+if (bg.includes('hasCreds')) pass('Cuenta registrada sin exigir token legacy de Eminus');
+else gap('Cuenta registrada todavía exige token legacy');
+if (bg.indexOf('const hasCreds') !== -1 && bg.indexOf('const hasCreds') < bg.indexOf('const registered =')) pass('hasCreds se declara antes de usarse (sin TDZ)');
+else gap('hasCreds se usa antes de declararse (TDZ)');
 const vmCycleSrc = read(path.join(ROOT, 'tools', 'vm-cycle-all.mjs'));
 if (vmCycleSrc.includes('seenKeys') && vmCycleSrc.includes('firedKey')) pass('La VM reporta claves de cada envío para reconciliar');
 else gap('La VM NO reporta claves de cada envío');
