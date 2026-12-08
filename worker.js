@@ -1306,7 +1306,8 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const wahaKey = env.WAHA_API_KEY;
         if (!wahaUrl || !wahaKey) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const controller = new AbortController();
-        const t = setTimeout(() => controller.abort(), 10000);
+        // 20 s: WAHA a veces tarda; abortar a los 10 s hacía creer que el OTP no salió.
+        const t = setTimeout(() => controller.abort(), 20000);
         try {
           const resp = await fetch(`${wahaUrl}/api/sendText`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },

@@ -1936,7 +1936,8 @@ async function epnSendWaha(text, waha) {
 async function epnRelayPost(path, body, token) {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    // 20 s: el envío de OTP por WAHA puede tardar más de 10 s y abortar antes de tiempo.
+    const timeout = setTimeout(() => controller.abort(), 20000);
     const headers = {
       'Content-Type': 'application/json',
       'Origin': EP_EXT_ORIGIN

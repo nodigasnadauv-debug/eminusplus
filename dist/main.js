@@ -12960,6 +12960,20 @@ function __epWaHandleClick(btn, id) {
           __epnPaint();
         } else {
           const err = resp?.error || '';
+          // Timeout/red: el relay pudo haber enviado el código igualmente (AbortError).
+          const maybeSent = !resp || /abort|timeout|red|network|failed to fetch/i.test(err);
+          if (maybeSent) {
+            const c = loadEpConfig();
+            if (c.waha) { c.waha.phone = p; saveEpConfig(c); }
+            window.__epnPendingPhone = p;
+            window.__epnPhoneEditing = false;
+            window.__epnCodeStep = true;
+            window.__epnOtpCooldownUntil = Date.now() + EP_OTP_COOLDOWN_MS;
+            const ntfSec = document.querySelector('[data-cfg-section="notifs"]');
+            __epnPaintStep(ntfSec, 'code', c, window.__epnLastAccountResp || { ok: true, step: 'code', phone: p, __synthetic: true });
+            setStatus('Puede que el código ya se haya enviado. Revisa WhatsApp antes de pedir otro.', 'neutral');
+            return;
+          }
           let msg = 'No se pudo, intentá de nuevo';
           if (err === 'no_session') msg = 'Primero entra a eminus.uv.mx';
           else if (err === 'invalid_number' || err === 'not_on_whatsapp' || err === 'inexistente') msg = 'Ese número no tiene WhatsApp';
