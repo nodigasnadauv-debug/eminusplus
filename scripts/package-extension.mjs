@@ -33,14 +33,11 @@ fs.rmSync(zipPath, { force: true })
 
 let zipped = false
 if (process.platform === 'win32') {
-  // Windows 10+ ships bsdtar; Compress-Archive fallback
-  const tar = spawnSync('tar', ['-a', '-c', '-f', zipPath, '-C', stage, '.'], { stdio: 'inherit' })
-  zipped = tar.status === 0
-  if (!zipped) {
-    const ps = `Compress-Archive -Path '${stage}\\*' -DestinationPath '${zipPath}' -Force`
-    const pw = spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'inherit' })
-    zipped = pw.status === 0
-  }
+  // Zip limpio: sin entradas './' ni de directorio (CWS rechaza el formato de bsdtar).
+  const q = (p) => p.replace(/'/g, "''")
+  const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('${q(stage)}', '${q(zipPath)}')`
+  const pw = spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'inherit' })
+  zipped = pw.status === 0
 } else {
   const tar = spawnSync('zip', ['-r', zipPath, '.'], { cwd: stage, stdio: 'inherit' })
   zipped = tar.status === 0
