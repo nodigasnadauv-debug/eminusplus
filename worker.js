@@ -1,10 +1,6 @@
 const _cache = new Map(); // Cache LRU de respuestas reales de Groq (evita gastar cuota + colisión slice(0,200))
 const _suggestLimit = new Map(); // ip -> { count, firstTs, lastTs }
 const _summLimit = new Map(); // ip -> { count, firstTs, lastTs } para /api/summarize
-// WA Relay — rate limits por teléfono
-const _waEnrollLimit = new Map(); // phone -> { count, firstTs } máx 3/hora
-const _waSendHourLimit = new Map(); // phone -> { count, firstTs } máx 30/hora
-const _waSendDayLimit = new Map(); // phone -> { count, firstTs } máx 200/día
 
 // Firebase Auth: Google service account JWT (RS256) con Web Crypto
 let _fbTokenCache = { token: null, exp: 0 };
@@ -191,6 +187,28 @@ async function fsDeleteByPrefix(env, collection, prefix) {
   return { ok: true, deleted };
 }
 
+// Borra documentos antiguos de una colección cuyos IDs son timestamps (p. ej. waLog).
+async function fsDeleteOlderThan(env, collection, cutoffMs) {
+  const base = fbBase(env); if (!base) return 0;
+  const token = await getFbAccessToken(env); if (!token) return 0;
+  let pageToken = '', deleted = 0, scanned = 0;
+  do {
+    const url = new URL(`${base}/${collection}`);
+    url.searchParams.set('pageSize', '300');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const resp = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+    if (!resp.ok) return deleted;
+    const data = await resp.json().catch(() => ({}));
+    for (const d of data.documents || []) {
+      scanned++;
+      const id = String(d.name || '').split('/').pop();
+      if (/^\d+$/.test(id) && Number(id) < cutoffMs && await fsDelDoc(env, `${collection}/${id}`)) deleted++;
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken && scanned < 3000);
+  return deleted;
+}
+
 // FIX SISTÉMICO: hash rápido para cache key (evita colisión prefijo 200)
 function hashKey(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return String(h) + '_' + s.length + '_' + s.slice(0,30); }
 function lruSet(map, key, val, max=400){ if(map.size>=max){ const first=map.keys().next().value; map.delete(first); } map.set(key,val); }
@@ -335,14 +353,6 @@ async function verifyToken(secret, token) {
   try { payload = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
   if (payload.exp < Date.now()) return null;
   return payload;
-}
-function checkRateLimit(map, key, max, windowMs) {
-  const now = Date.now();
-  let rec = map.get(key);
-  if (!rec || now - rec.firstTs > windowMs) rec = { count: 0, firstTs: now };
-  if (rec.count >= max) return { allowed: false, rec };
-  rec.count++; map.set(key, rec);
-  return { allowed: true, rec };
 }
 // Plantilla fija de mensajes (misma que usa /api/wa/send).
 // Diseño definido por el operador: encabezado con emoji, ficha por bloques y pie.
@@ -1120,6 +1130,8 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const ok1 = await fsSetDoc(env, 'waLog/' + Date.now(), logEntry);
         const ok2 = await fsSetDoc(env, 'waConfig/lastcycle', logEntry);
         if (!ok1 || !ok2) console.warn('[cycle-done] write failed', { ok1, ok2 });
+        // Retención: los logs con número de teléfono no se guardan para siempre.
+        try { await fsDeleteOlderThan(env, 'waLog', Date.now() - 7 * 86400000); } catch {}
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
@@ -1172,13 +1184,22 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const phoneRaw = String(body.phone || '').trim();
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-        const rl = checkRateLimit(_waEnrollLimit, phone, 3, 3600000);
-        if (!rl.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite de envíos alcanzado, espera 1 hora' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
         const secret = env.WAHA_RELAY_SECRET;
         if (!secret) return new Response(JSON.stringify({ ok: false, error: 'servicio no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const otp = randomOTP();
-        const saved = await fsSetDoc(env, `waOtp/${phone}`, { h: await otpHash(secret, phone, otp), exp: Date.now() + OTP_TTL_MS, tries: 0, updatedAt: Date.now() });
+        // Límite durable (no depende de la instancia): 1 min entre envíos y 3 por hora.
+        const prevOtp = await fsGetDoc(env, `waOtp/${phone}`);
+        const nowOtp = Date.now();
+        if (prevOtp && nowOtp - Number(prevOtp.updatedAt || 0) < 60000) {
+          return new Response(JSON.stringify({ ok: false, error: 'espera un minuto para reenviar el código' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const sameHour = prevOtp && nowOtp - Number(prevOtp.windowStart || 0) < 3600000;
+        const sentInHour = sameHour ? Number(prevOtp.sentInHour || 0) : 0;
+        if (sentInHour >= 3) {
+          return new Response(JSON.stringify({ ok: false, error: 'límite de envíos alcanzado, espera 1 hora' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        }
+        const saved = await fsSetDoc(env, `waOtp/${phone}`, { h: await otpHash(secret, phone, otp), exp: nowOtp + OTP_TTL_MS, tries: 0, updatedAt: nowOtp, windowStart: sameHour ? Number(prevOtp.windowStart) : nowOtp, sentInHour: sentInHour + 1 });
         if (!saved) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar el código' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const wahaUrl = await wahaBaseAsync(env);
         const wahaKey = env.WAHA_API_KEY;
@@ -1245,10 +1266,16 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const kind = String(body.kind || '').trim();
         const items = Array.isArray(body.items) ? body.items : [];
         const phone = auth.phone;
-        const rlH = checkRateLimit(_waSendHourLimit, phone, 30, 3600000);
-        if (!rlH.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite horario alcanzado (30/h)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
-        const rlD = checkRateLimit(_waSendDayLimit, phone, 200, 86400000);
-        if (!rlD.allowed) return new Response(JSON.stringify({ ok: false, error: 'límite diario alcanzado (200/d)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        // Límite durable por número (no depende de la instancia serverless).
+        const rlDoc = (await fsGetDoc(env, `waRate/${phone}`)) || {};
+        const nowRl = Date.now();
+        let hourStart = Number(rlDoc.hourStart || 0), hourCount = Number(rlDoc.hourCount || 0);
+        let dayStart = Number(rlDoc.dayStart || 0), dayCount = Number(rlDoc.dayCount || 0);
+        if (nowRl - hourStart >= 3600000) { hourStart = nowRl; hourCount = 0; }
+        if (nowRl - dayStart >= 86400000) { dayStart = nowRl; dayCount = 0; }
+        if (hourCount >= 30) return new Response(JSON.stringify({ ok: false, error: 'límite horario alcanzado (30/h)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        if (dayCount >= 200) return new Response(JSON.stringify({ ok: false, error: 'límite diario alcanzado (200/d)' }), { status: 429, headers: { ...cors, "Content-Type": "application/json" } });
+        await fsSetDoc(env, `waRate/${phone}`, { hourStart, hourCount: hourCount + 1, dayStart, dayCount: dayCount + 1, updatedAt: nowRl });
         if (!items.length) return new Response(JSON.stringify({ ok: false, error: 'sin items' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         for (const it of items) {
           if (!it.titulo || !it.curso || !it.vence) return new Response(JSON.stringify({ ok: false, error: 'item inválido (requiere titulo, curso, vence)' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });

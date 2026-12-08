@@ -262,7 +262,7 @@ else gap('Envíos fallidos NO se reconcilian con reintento limitado');
 const authUses = (worker.match(/authUserRequest\(env, req/g) || []).length;
 if (authUses >= 8) pass(`Rutas de usuario validan token (${authUses} usos)`);
 else gap(`Sólo ${authUses} rutas validan token (esperado >= 8)`);
-for (const s of ['waRevoked/', 'seenInitialized', 'trimAct', "new Date(dueMs).toISOString().slice(0, 10)"]) {
+for (const s of ['waRevoked/', 'seenInitialized', 'trimAct', "new Date(dueMs).toISOString().slice(0, 10)", 'waRate/', 'windowStart', 'sentInHour', 'fsDeleteOlderThan', '7 * 86400000']) {
   if (worker.includes(s)) pass(`Endurecimiento del relay incluye: "${s}"`);
   else gap(`Endurecimiento del relay NO incluye: "${s}"`);
 }
