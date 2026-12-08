@@ -215,6 +215,13 @@ function normalizePhoneMX(phone) {
   if (d.length === 13 && d.startsWith('521')) return d;
   return null;
 }
+// Sólo se guardan en waRaw/<phone> las actividades pendientes (no entregadas).
+// Eminus puede devolver todo el historial del curso; guardar entregadas sólo
+// infla Firestore y no sirve para avisos.
+function isPendingActivity(a) {
+  const estado = String((a && (a.estadoEntrega || a.status)) || '').trim().toLowerCase();
+  return !estado || estado === 'pendiente';
+}
 async function hmacSHA256Hex(secret, data) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
@@ -956,7 +963,7 @@ if (url.pathname === "/api/wa/data" && req.method === "POST") {
         const phone = normalizePhoneMX(phoneRaw);
         if (!phone) return new Response(JSON.stringify({ ok: false, error: 'teléfono inválido' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const courses = Array.isArray(body.courses) ? body.courses : [];
-        const activities = Array.isArray(body.activities) ? body.activities : [];
+        const activities = (Array.isArray(body.activities) ? body.activities : []).filter(isPendingActivity);
         const ok = await fsSetDoc(env, `waRaw/${phone}`, { courses, activities, updatedAt: Date.now() });
         if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar los datos' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });

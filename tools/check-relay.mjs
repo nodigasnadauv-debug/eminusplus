@@ -249,6 +249,8 @@ for (const s of newTemplateStrings) {
 }
 if (/for \(const rem of reminders\)[\s\S]{0,2500}?estadoEntrega/.test(worker)) pass('Recordatorios no avisan tareas ya entregadas');
 else gap('Recordatorios NO descuentan tareas entregadas');
+if (worker.includes('function isPendingActivity') && worker.includes('.filter(isPendingActivity)')) pass('waRaw guarda sólo actividades pendientes (no entregadas)');
+else gap('waRaw NO filtra actividades entregadas');
 
 // 8. worker.js NO usa el formato viejo en /api/wa/send
 const oldFormatPatterns = ['• {titulo}', '— {curso} — vence {vence}'];
