@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Eminus Plus",
-  "version": "3.13.3",
+  "version": "3.14.0",
   "icons": {
     "16": "assets/icon16.png",
     "32": "assets/icon32.png",
