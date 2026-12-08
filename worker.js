@@ -540,9 +540,10 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
-    // WA Relay — Seen: la extensión marca como vistas las actividades que ya
-    // mostró en Eminus, para que el ciclo no las avise por WhatsApp.
-    if (url.pathname === "/api/wa/seen" && req.method === "POST") {
+    // WA Relay — Activities: la extensión reporta las actividades que ya mostró
+    // en Eminus. Se guardan las pendientes en waRaw/<phone> y se marcan en
+    // waSeen/<phone> para que el ciclo no las vuelva a avisar por WhatsApp.
+    if (url.pathname === "/api/wa/activities" && req.method === "POST") {
       try {
         const token = req.headers.get('X-EP-Token') || '';
         const secret = env.WAHA_RELAY_SECRET;
@@ -551,20 +552,33 @@ export default {
         if (!payload || !payload.phone) return new Response(JSON.stringify({ ok: false, error: 'token inválido', relink: true }), { status: 401, headers: { ...cors, "Content-Type": "application/json" } });
         if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response(JSON.stringify({ ok: false, error: 'almacenamiento no configurado' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
         const body = await req.json().catch(() => ({}));
-        const keys = (Array.isArray(body.keys) ? body.keys : [])
-          .map(k => String(k || '').trim())
-          .filter(k => /^\d+:\S+$/.test(k) && k.length <= 200)
+        const list = (Array.isArray(body.activities) ? body.activities : [])
+          .map(a => ({
+            idActividad: String(a?.idActividad ?? a?.id ?? '').slice(0, 40),
+            titulo: String(a?.titulo ?? a?.nombre ?? '').slice(0, 200),
+            curso: String(a?.curso ?? '').slice(0, 120),
+            fechaTermino: String(a?.fechaTermino ?? a?.fechaEntrega ?? a?.dueDate ?? '').slice(0, 40),
+            estadoEntrega: String(a?.estadoEntrega ?? a?.status ?? '').slice(0, 40),
+          }))
+          .filter(a => a.idActividad && a.fechaTermino && isPendingActivity(a))
           .slice(0, 500);
-        if (!keys.length) return new Response(JSON.stringify({ ok: false, error: 'keys requeridas' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
+        if (!list.length) return new Response(JSON.stringify({ ok: false, error: 'activities requeridas' }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
         const phone = payload.phone;
-        const doc = (await fsGetDoc(env, `waSeen/${phone}`)) || {};
-        const set = new Set(Array.isArray(doc.ids) ? doc.ids : []);
+        const keyOf = a => `${a.idActividad}:${a.fechaTermino}`;
+        // Merge con lo ya descargado por la VM (no se pierden otros cursos).
+        const rawDoc = (await fsGetDoc(env, `waRaw/${phone}`)) || {};
+        const map = new Map((Array.isArray(rawDoc.activities) ? rawDoc.activities : []).map(a => [keyOf(a), a]));
+        for (const a of list) map.set(keyOf(a), a);
+        const activities = [...map.values()].slice(-800);
+        const okRaw = await fsSetDoc(env, `waRaw/${phone}`, { courses: rawDoc.courses || [], activities, updatedAt: Date.now(), source: 'extension' });
+        const seenDoc = (await fsGetDoc(env, `waSeen/${phone}`)) || {};
+        const set = new Set(Array.isArray(seenDoc.ids) ? seenDoc.ids : []);
         const before = set.size;
-        for (const k of keys) set.add(k);
+        for (const a of list) set.add(keyOf(a));
         const ids = [...set].slice(-2000);
-        const ok = await fsSetDoc(env, `waSeen/${phone}`, { ids, updatedAt: Date.now() });
-        if (!ok) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
-        return new Response(JSON.stringify({ ok: true, added: set.size - before, total: ids.length }), { headers: { ...cors, "Content-Type": "application/json" } });
+        const okSeen = await fsSetDoc(env, `waSeen/${phone}`, { ids, updatedAt: Date.now() });
+        if (!okRaw || !okSeen) return new Response(JSON.stringify({ ok: false, error: 'no se pudo guardar' }), { status: 503, headers: { ...cors, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true, stored: activities.length, seenAdded: set.size - before, seenTotal: ids.length }), { headers: { ...cors, "Content-Type": "application/json" } });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
       }

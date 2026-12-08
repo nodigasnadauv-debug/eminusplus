@@ -1614,16 +1614,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Marca como vistas las tareas renderizadas en Eminus (evita avisos por WhatsApp).
+  // Reporta actividades vistas en Eminus: guarda pendientes en waRaw y las marca en waSeen.
   if (message.action === 'epWaMarkSeen') {
     (async () => {
       try {
         const tok = await epnWahaTokenGet();
         if (!tok || !tok.token) return sendResponse({ ok: false, error: 'relink', code: 'relink' });
-        const keys = Array.isArray(message.keys) ? message.keys : [];
-        if (!keys.length) return sendResponse({ ok: true, added: 0 });
-        const res = await epnRelayPost('/api/wa/seen', { keys }, tok.token);
-        sendResponse({ ok: res.ok, status: res.status, added: res.json?.added || 0, error: res.json?.error });
+        const activities = Array.isArray(message.activities) ? message.activities : [];
+        if (!activities.length) return sendResponse({ ok: true, stored: 0, seenAdded: 0 });
+        const res = await epnRelayPost('/api/wa/activities', { activities }, tok.token);
+        sendResponse({ ok: res.ok, status: res.status, stored: res.json?.stored || 0, seenAdded: res.json?.seenAdded || 0, error: res.json?.error });
       } catch (e) { sendResponse({ ok: false, error: String(e) }); }
     })();
     return true;

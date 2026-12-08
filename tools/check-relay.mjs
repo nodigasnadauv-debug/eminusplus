@@ -27,7 +27,7 @@ function flunk(msg) { console.log(`❌ FAIL: ${msg}`); fail++; }
 function gap(msg) { console.log(`⚠️  GAP: ${msg}`); gaps.push(msg); }
 
 // 1. worker.js contiene las rutas: enroll, verify, send, status, reminder, reminder-del, reminders
-const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status', '/api/wa/reminder', '/api/wa/reminder-del', '/api/wa/reminders', '/api/wa/seen'];
+const requiredRoutes = ['/api/wa/enroll', '/api/wa/verify', '/api/wa/send', '/api/wa/status', '/api/wa/reminder', '/api/wa/reminder-del', '/api/wa/reminders', '/api/wa/activities'];
 for (const r of requiredRoutes) {
   if (worker.includes(r)) pass(`worker.js tiene ruta ${r}`);
   else gap(`worker.js NO tiene ruta ${r} (G01/G02/G03/H01 en vuelo)`);

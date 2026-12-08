@@ -10899,8 +10899,9 @@ function __ep_applyViewMode() {
   } catch (e) { try { console.warn('[EP] applyViewMode', e); } catch {} }
 }
 
-// Sincroniza con el relay las tareas ya vistas en Eminus: si el usuario ya las vio
-// en la página, no debe recibirlas por WhatsApp. Throttle 5 min + firma anti-spam.
+// Reporta al relay las tareas ya vistas en Eminus: se guardan las pendientes en
+// waRaw y se marcan en waSeen, para que el ciclo no las mande por WhatsApp.
+// Throttle 5 min + firma anti-spam.
 function __ep_markSeenFromActivities(activities) {
   try {
     const arr = Array.isArray(activities) ? activities : [];
@@ -10908,16 +10909,21 @@ function __ep_markSeenFromActivities(activities) {
     const now = Date.now();
     const prev = window.__epSeenSync || { at: 0, sig: '' };
     if (now - prev.at < 5 * 60 * 1000) return;
-    const keys = arr
+    const pending = arr
       .filter(a => { const e = String(a?.estadoEntrega || a?.status || '').trim(); return !e || e.toLowerCase() === 'pendiente'; })
-      .map(a => `${a?.idActividad ?? a?.id ?? ''}:${a?.fechaTermino || a?.fechaEntrega || a?.dueDate || ''}`)
-      .filter(k => /^\d+:.+/.test(k));
-    const unique = [...new Set(keys)];
-    if (!unique.length) return;
-    const sig = unique.slice().sort().join('|');
+      .map(a => ({
+        idActividad: String(a?.idActividad ?? a?.id ?? ''),
+        titulo: String(a?.titulo ?? a?.nombre ?? ''),
+        curso: String(a?.curso ?? ''),
+        fechaTermino: String(a?.fechaTermino || a?.fechaEntrega || a?.dueDate || ''),
+        estadoEntrega: String(a?.estadoEntrega || a?.status || ''),
+      }))
+      .filter(a => /^\d+$/.test(a.idActividad) && a.fechaTermino);
+    if (!pending.length) return;
+    const sig = pending.map(a => `${a.idActividad}:${a.fechaTermino}`).sort().join('|');
     if (sig === prev.sig) return;
     window.__epSeenSync = { at: now, sig };
-    chrome.runtime.sendMessage({ action: 'epWaMarkSeen', keys: unique }, () => { void chrome.runtime.lastError; });
+    chrome.runtime.sendMessage({ action: 'epWaMarkSeen', activities: pending }, () => { void chrome.runtime.lastError; });
   } catch {}
 }
 
